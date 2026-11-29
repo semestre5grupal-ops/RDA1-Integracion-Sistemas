@@ -25,6 +25,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          # Guarda las dependencias de Gradle entre compilaciones: menos descargas y menos
+          # fallos 429 (Too Many Requests) de Maven Central.
+          cache: gradle
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
