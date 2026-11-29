@@ -155,7 +155,7 @@ class _VuelosLoadingViewState extends State<VuelosLoadingView> {
                         children: [
                           Container(width: 44, height: 44, decoration: BoxDecoration(color: const Color(0xFFEEF2F7), borderRadius: BorderRadius.circular(10))),
                           const SizedBox(height: 8),
-                          Container(width: 85, height: 12, decoration: BoxDecoration(color: const Color(0xFFEEF2F7), borderRadius: BorderRadius.circular(6))),
+                          Container(width: 60, height: 12, decoration: BoxDecoration(color: const Color(0xFFEEF2F7), borderRadius: BorderRadius.circular(6))),
                         ],
                       ),
                       const SizedBox(width: 16),
@@ -174,9 +174,9 @@ class _VuelosLoadingViewState extends State<VuelosLoadingView> {
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Container(width: 65, height: 20, decoration: BoxDecoration(color: const Color(0xFFEEF2F7), borderRadius: BorderRadius.circular(6))),
+                          Container(width: 56, height: 20, decoration: BoxDecoration(color: const Color(0xFFEEF2F7), borderRadius: BorderRadius.circular(6))),
                           const SizedBox(height: 8),
-                          Container(width: 95, height: 32, decoration: BoxDecoration(color: const Color(0xFFEEF2F7), borderRadius: BorderRadius.circular(8))),
+                          Container(width: 72, height: 32, decoration: BoxDecoration(color: const Color(0xFFEEF2F7), borderRadius: BorderRadius.circular(8))),
                         ],
                       ),
                     ],

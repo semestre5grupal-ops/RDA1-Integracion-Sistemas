@@ -281,12 +281,15 @@ class _BookingSearchLoadingViewState extends State<BookingSearchLoadingView> wit
           children: [
             Icon(Icons.check_circle, size: 16, color: BookingColors.successGreen),
             SizedBox(width: 8),
-            Text(
-              'Tarifas transparentes y confirmación inmediata',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: Color(0xFF475569),
+            Flexible(
+              child: Text(
+                'Tarifas transparentes y confirmación inmediata',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: Color(0xFF475569),
+                ),
               ),
             ),
           ],

@@ -1542,7 +1542,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       children: [
                         Icon(item['icon'] as IconData, color: BookingColors.actionBlue, size: 26),
                         const SizedBox(height: 6),
-                        Text(item['title'] as String, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                        Text(item['title'] as String, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                         Text(item['sub'] as String, style: const TextStyle(fontSize: 10, color: BookingColors.textMuted), overflow: TextOverflow.ellipsis),
                       ],
                     ),
@@ -1584,7 +1584,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text('Alojamientos destacados', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: BookingColors.textDark)),
+              const Expanded(child: Text('Alojamientos destacados', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: BookingColors.textDark))),
               TextButton(onPressed: () => _launchAlojamientosSearch(), child: const Text('Ver todos >')),
             ],
           ),

@@ -154,8 +154,9 @@ class BookingNavHeader extends StatelessWidget {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    // Logo Booking.com
-                    InkWell(
+                    // Logo Booking.com (Flexible + FittedBox: con letra grande se achica en vez de
+                    // empujar los botones fuera de la pantalla).
+                    Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: InkWell(
                       onTap: () => onCategoryChanged(MarketplaceCategory.alojamientos),
                       child: Text(
                         'Booking.com',
@@ -166,7 +167,8 @@ class BookingNavHeader extends StatelessWidget {
                           letterSpacing: -0.4,
                         ),
                       ),
-                    ),
+                    ))),
+                    const SizedBox(width: 8),
                     // Acciones superiores
                     Row(
                       mainAxisSize: MainAxisSize.min,

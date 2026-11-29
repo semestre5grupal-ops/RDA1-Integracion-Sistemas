@@ -220,12 +220,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     children: [
                       Icon(Icons.person_add_alt_1_outlined, color: BookingColors.primaryBlue, size: 28),
                       SizedBox(width: 8),
-                      Text(
-                        'Regístrate en Booking Central',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                          color: BookingColors.textDark,
+                      Expanded(
+                        child: Text(
+                          'Regístrate en Booking Central',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                            color: BookingColors.textDark,
+                          ),
                         ),
                       ),
                     ],
@@ -285,7 +287,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   const SizedBox(height: 14),
 
                   // Tipo de documento selector
-                  Row(
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    runSpacing: 4,
                     children: [
                       const Text('Documento:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                       const SizedBox(width: 12),
@@ -409,8 +413,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   const SizedBox(height: 16),
 
                   // Enlace a Iniciar Sesión
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       const Text('¿Ya tienes una cuenta? ', style: TextStyle(fontSize: 13, color: BookingColors.textMuted)),
                       InkWell(

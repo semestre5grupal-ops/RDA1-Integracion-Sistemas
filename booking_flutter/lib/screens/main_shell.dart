@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
+import 'package:provider/provider.dart';
+import '../providers/auth_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../theme/booking_colors.dart';
 import '../services/actualizacion.dart';
@@ -10,7 +13,7 @@ import '../widgets/chatbot_flotante.dart';
 import 'catalogo/home_screen.dart';
 import 'perfil/perfil_screen.dart';
 import 'reservas/mis_reservas_screen.dart';
-import 'vuelos/estado_vuelo_screen.dart';
+import 'perfil/facturas_screen.dart';
 
 class MainShell extends StatefulWidget {
   final int initialIndex;
@@ -27,8 +30,9 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   /// para no tapar precios ni textos (patrón habitual de botón flotante en Android).
   bool _chatVisible = true;
 
-  /// Pestaña activa de la barra inferior (solo en celular):
-  /// 0 Inicio · 1 Reservas · 2 Estado de vuelo · 3 Cuenta.
+  /// Pestaña activa de la barra inferior (solo en celular). Son de toda la app,
+  /// no de una vertical: 0 Inicio · 1 Reservas · 2 Facturas · 3 Cuenta.
+  /// (Estado de vuelo sigue en Cuenta y en el detalle de cada reserva de vuelo.)
   late int _tab = widget.initialIndex.clamp(0, 3);
 
   @override
@@ -73,11 +77,16 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   /// Las pestañas que no son Inicio se crean al entrar y se destruyen al salir:
   /// así "Mis reservas" no sigue consultando al servidor en segundo plano.
   Widget _pestanaActual() {
+    final conSesion = context.watch<AuthProvider>().isAuthenticated;
     switch (_tab) {
       case 1:
-        return const MisReservasScreen(key: ValueKey('tab-reservas'));
+        return conSesion
+            ? const MisReservasScreen(key: ValueKey('tab-reservas'))
+            : const _PideSesion(titulo: 'Mis reservas', texto: 'Inicia sesión para ver tus reservas de alojamientos, vuelos, autos y atracciones.', icono: Icons.confirmation_number_outlined);
       case 2:
-        return const EstadoVueloScreen(key: ValueKey('tab-estado'));
+        return conSesion
+            ? const FacturasScreen(key: ValueKey('tab-facturas'))
+            : const _PideSesion(titulo: 'Facturas', texto: 'Inicia sesión para ver y descargar las facturas de tus compras.', icono: Icons.receipt_long_outlined);
       case 3:
         return const PerfilScreen(key: ValueKey('tab-perfil'));
       default:
@@ -108,7 +117,10 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     final compacto = esCompacto(context);
     final enInicio = !compacto || _tab == 0;
 
+    // fit: expand — sin esto, cuando Inicio está oculto la pila mide 0×0 y las otras
+    // pestañas salían en blanco en el celular.
     final cuerpo = Stack(
+      fit: StackFit.expand,
       children: [
         // Inicio se mantiene vivo (conserva búsqueda y desplazamiento al cambiar de pestaña).
         Offstage(
@@ -152,10 +164,20 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       ],
     );
 
-    if (!compacto) return Scaffold(body: cuerpo);
+    // Inicio no tiene AppBar: sin esto su cabecera se metía debajo de la barra de
+    // estado del celular (hora, batería). Las otras pestañas tienen su propio AppBar.
+    final cuerpoSeguro = AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: ColoredBox(
+        color: BookingColors.primaryBlue,
+        child: enInicio ? SafeArea(bottom: false, child: cuerpo) : cuerpo,
+      ),
+    );
+
+    if (!compacto) return Scaffold(body: cuerpoSeguro);
 
     return Scaffold(
-      body: cuerpo,
+      body: cuerpoSeguro,
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
         height: 64,
@@ -166,7 +188,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
         destinations: const [
           NavigationDestination(icon: Icon(Icons.search), selectedIcon: Icon(Icons.search, color: BookingColors.actionBlue), label: 'Inicio'),
           NavigationDestination(icon: Icon(Icons.confirmation_number_outlined), selectedIcon: Icon(Icons.confirmation_number, color: BookingColors.actionBlue), label: 'Reservas'),
-          NavigationDestination(icon: Icon(Icons.flight_outlined), selectedIcon: Icon(Icons.flight, color: BookingColors.actionBlue), label: 'Estado vuelo'),
+          NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long, color: BookingColors.actionBlue), label: 'Facturas'),
           NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person, color: BookingColors.actionBlue), label: 'Cuenta'),
         ],
       ),
@@ -241,6 +263,47 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
                   Row(mainAxisSize: MainAxisSize.min, children: [configurar, esenciales, const SizedBox(width: 6), aceptar]),
                 ],
               ),
+      ),
+    );
+  }
+}
+
+/// Pestaña que necesita sesión, vista sin haber iniciado sesión.
+class _PideSesion extends StatelessWidget {
+  const _PideSesion({required this.titulo, required this.texto, required this.icono});
+  final String titulo;
+  final String texto;
+  final IconData icono;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: BookingColors.backgroundLight,
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        backgroundColor: BookingColors.primaryBlue,
+        foregroundColor: Colors.white,
+        title: Text(titulo, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+      ),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icono, size: 56, color: BookingColors.textMuted),
+            const SizedBox(height: 14),
+            Text(texto, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15)),
+            const SizedBox(height: 18),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: BookingColors.actionBlue, foregroundColor: Colors.white),
+                onPressed: () => Navigator.pushNamed(context, '/login'),
+                child: const Text('Iniciar sesión', style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+            ),
+          ]),
+        ),
       ),
     );
   }
