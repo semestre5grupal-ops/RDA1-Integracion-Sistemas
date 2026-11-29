@@ -7,6 +7,8 @@
 // No corre con `flutter test` normal (está fuera de test/). Crea reservas de prueba
 // con el correo prueba.app.movil@example.com (el monitoreo de admin ignora example.com)
 // y las cancela todas al final. Los cobros son simulados por Booking.
+// ignore_for_file: invalid_use_of_visible_for_testing_member
+
 import 'dart:convert';
 import 'dart:io';
 
