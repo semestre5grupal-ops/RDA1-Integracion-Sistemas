@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
@@ -9,7 +8,6 @@ import '../services/actualizacion.dart';
 import '../utils/pantalla.dart';
 import '../widgets/aviso_actualizacion.dart';
 import '../widgets/booking_footer.dart';
-import '../widgets/chatbot_flotante.dart';
 import 'catalogo/home_screen.dart';
 import 'perfil/perfil_screen.dart';
 import 'reservas/mis_reservas_screen.dart';
@@ -26,9 +24,6 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   bool _showCookieBanner = false;
 
-  /// El chat se esconde mientras se baja por la página y vuelve al subir,
-  /// para no tapar precios ni textos (patrón habitual de botón flotante en Android).
-  bool _chatVisible = true;
 
   /// Pestaña activa de la barra inferior (solo en celular). Son de toda la app,
   /// no de una vertical: 0 Inicio · 1 Reservas · 2 Facturas · 3 Cuenta.
@@ -127,27 +122,10 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
           offstage: !enInicio,
           child: TickerMode(
             enabled: enInicio,
-            child: NotificationListener<UserScrollNotification>(
-              onNotification: (n) {
-                if (n.metrics.axis != Axis.vertical) return false;
-                final mostrar = n.direction != ScrollDirection.reverse;
-                if (compacto && mostrar != _chatVisible) setState(() => _chatVisible = mostrar);
-                return false;
-              },
-              child: const HomeScreen(),
-            ),
+            child: const HomeScreen(),
           ),
         ),
         if (!enInicio) Positioned.fill(child: _pestanaActual()),
-
-        // Chat flotante: solo en Inicio, para no tapar reservas, formularios ni pagos.
-        if (enInicio)
-          AnimatedPositioned(
-            duration: const Duration(milliseconds: 200),
-            right: 16,
-            bottom: (!compacto || _chatVisible) ? (_showCookieBanner ? (compacto ? 150 : 96) : 18) : -90,
-            child: const ChatbotFlotante(),
-          ),
 
         if (_showCookieBanner)
           Positioned(
