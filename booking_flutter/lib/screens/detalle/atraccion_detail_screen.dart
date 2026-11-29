@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../widgets/formulario_tarjeta.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../models/atraccion.dart';
@@ -274,11 +275,7 @@ class _AtraccionDetailScreenState extends State<AtraccionDetailScreen> {
                       decoration: const InputDecoration(labelText: 'Teléfono WhatsApp*', border: OutlineInputBorder()),
                     ),
                     const SizedBox(height: 10),
-                    TextField(
-                      controller: cardCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Tarjeta de pago*', prefixIcon: Icon(Icons.credit_card), border: OutlineInputBorder()),
-                    ),
+                    FormularioTarjeta(numero: cardCtrl, titularInicial: nameCtrl.text),
                     const SizedBox(height: 14),
                     SizedBox(
                       width: double.infinity,
@@ -464,9 +461,13 @@ class _AtraccionDetailScreenState extends State<AtraccionDetailScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Text('Código PNR:', style: TextStyle(fontSize: 12, color: BookingColors.textMuted)),
-                      SelectableText(
-                        r.pnr ?? r.id,
-                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, fontFamily: 'monospace', color: BookingColors.primaryBlue),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: SelectableText(
+                          r.pnr ?? r.id,
+                          textAlign: TextAlign.right,
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, fontFamily: 'monospace', color: BookingColors.primaryBlue),
+                        ),
                       ),
                     ],
                   ),
@@ -475,7 +476,12 @@ class _AtraccionDetailScreenState extends State<AtraccionDetailScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Text('Fecha y Horario:', style: TextStyle(fontSize: 12, color: BookingColors.textMuted)),
-                      Text(r.fecha + (r.hora != null ? ' · ' + r.hora! : ''), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                      const SizedBox(width: 8),
+                      // Flexible: en celular la fecha con hora no cabía y se salía del cuadro.
+                      Flexible(
+                        child: Text(r.fecha + (r.hora != null ? ' · ' + r.hora! : ''),
+                            textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 6),

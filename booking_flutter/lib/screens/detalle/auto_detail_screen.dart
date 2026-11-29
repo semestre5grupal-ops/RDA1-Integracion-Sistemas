@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../widgets/formulario_tarjeta.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../models/auto.dart';
@@ -342,11 +343,11 @@ class _AutoDetailScreenState extends State<AutoDetailScreen> {
                       ],
                     ),
                     const SizedBox(height: 10),
-                    TextField(
-                      controller: cardCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration:
-                          const InputDecoration(labelText: 'Tarjeta de pago y garantía*', prefixIcon: Icon(Icons.credit_card), border: OutlineInputBorder()),
+                    FormularioTarjeta(
+                      numero: cardCtrl,
+                      titularInicial: nameCtrl.text,
+                      titulo: 'Pago y garantía con tarjeta',
+                      nota: 'La misma tarjeta se usa como garantía al retirar el auto.',
                     ),
                     const SizedBox(height: 14),
                     SizedBox(

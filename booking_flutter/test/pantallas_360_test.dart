@@ -11,6 +11,8 @@ import 'package:booking_flutter/screens/search/autos_search_screen.dart';
 import 'package:booking_flutter/screens/search/vuelos_search_screen.dart';
 import 'package:booking_flutter/screens/vuelos/estado_vuelo_screen.dart';
 import 'package:booking_flutter/services/sesion_storage.dart';
+import 'package:booking_flutter/widgets/formulario_tarjeta.dart';
+import 'package:booking_flutter/widgets/booking_search_loading_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -32,6 +34,8 @@ void main() {
     'Búsqueda de vuelos': () => VuelosSearchScreen(originIata: 'UIO', destinationIata: 'GYE', departureDate: hoy),
     'Búsqueda de autos': () => AutosSearchScreen(initialLocation: 'Quito', initialPickupDate: hoy, initialDropoffDate: hoy.add(const Duration(days: 3))),
     'Búsqueda de atracciones': () => AtraccionesSearchScreen(initialQuery: 'Quito', initialDate: hoy),
+    'Formulario de pago': () => const Scaffold(body: SingleChildScrollView(padding: EdgeInsets.all(16), child: FormularioTarjeta(titularInicial: 'Alejandro Flores', nota: 'La tarjeta queda como garantía; el alojamiento gestiona el cobro.'))),
+    'Carga de Mis reservas': () => const Scaffold(body: BookingSearchLoadingView(frases: ['Cargando tus destinos…'], subtitulo: 'Estamos reuniendo tus reservas de alojamientos, vuelos, autos y atracciones')),
   };
 
   for (final e in pantallas.entries) {

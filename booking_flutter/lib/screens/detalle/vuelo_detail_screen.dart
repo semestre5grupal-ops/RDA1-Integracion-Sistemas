@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../widgets/formulario_tarjeta.dart';
 import 'package:provider/provider.dart';
 import '../../models/reserva.dart';
 import '../../models/vuelo.dart';
@@ -682,7 +683,7 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Contacto y Tarjeta de Pago', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                      const Text('Contacto y pago', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                       const SizedBox(height: 10),
                       TextField(
                         controller: _contactEmailCtrl,
@@ -695,27 +696,14 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
                         keyboardType: TextInputType.phone,
                         decoration: const InputDecoration(labelText: 'Teléfono E.164 (ej. +593990000000)*', border: OutlineInputBorder(), isDense: true),
                       ),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: _cardNumCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                            labelText: 'Tarjeta de crédito/débito*', prefixIcon: Icon(Icons.credit_card), border: OutlineInputBorder(), isDense: true),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                              child: TextField(
-                                  controller: _cardExpCtrl,
-                                  decoration: const InputDecoration(labelText: 'MM/AA', border: OutlineInputBorder(), isDense: true))),
-                          const SizedBox(width: 8),
-                          Expanded(
-                              child: TextField(
-                                  controller: _cardCvvCtrl,
-                                  obscureText: true,
-                                  decoration: const InputDecoration(labelText: 'CVV', border: OutlineInputBorder(), isDense: true))),
-                        ],
+                      const SizedBox(height: 12),
+                      FormularioTarjeta(
+                        numero: _cardNumCtrl,
+                        vencimiento: _cardExpCtrl,
+                        cvv: _cardCvvCtrl,
+                        titularInicial: _paxControllers.isNotEmpty
+                            ? '${_paxControllers.first.firstName.text} ${_paxControllers.first.lastName.text}'.trim()
+                            : '',
                       ),
                     ],
                   ),

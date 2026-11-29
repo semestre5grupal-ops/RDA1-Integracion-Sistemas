@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../utils/pantalla.dart';
+import 'formulario_tarjeta.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -598,6 +600,7 @@ class _AlojamientoCheckoutModalState extends State<AlojamientoCheckoutModal> {
   }
 
   Widget _stepper() {
+    final compacto = esCompacto(context);
     Widget item(int n, String label) {
       final completado = n == 1 || _step > n - 1;
       final activo = _step == n - 1;
@@ -623,11 +626,12 @@ class _AlojamientoCheckoutModalState extends State<AlojamientoCheckoutModal> {
         constraints: BoxConstraints(minWidth: MediaQuery.of(context).size.width > 1172 ? 1140 : MediaQuery.of(context).size.width - 32),
         child: IntrinsicWidth(
           child: Row(children: [
-            item(1, 'Tu selección'),
+            // En celular, nombres cortos: con los largos "Finalizar reserva" quedaba cortado.
+            item(1, compacto ? 'Selección' : 'Tu selección'),
             divisor(),
-            item(2, 'Tus datos'),
+            item(2, compacto ? 'Datos' : 'Tus datos'),
             divisor(),
-            item(3, 'Finalizar reserva'),
+            item(3, compacto ? 'Pago' : 'Finalizar reserva'),
           ]),
         ),
       ),
@@ -1136,64 +1140,24 @@ class _AlojamientoCheckoutModalState extends State<AlojamientoCheckoutModal> {
   }
 
   List<Widget> _paso2() {
-    const marcas = [
-      ('AMEX', Color(0xFF002663)),
-      ('UnionPay', Color(0xFFD9222A)),
-      ('Diners Club', Color(0xFF004A98)),
-      ('Discover', Color(0xFFF76B1C)),
-      ('JCB', Color(0xFF006241)),
-      ('MasterCard', Color(0xFFEB001B)),
-      ('VISA', Color(0xFF1A1F71)),
-    ];
     return [
       _card(color: const Color(0xFFF9FAFB), borde: const Color(0xFFE5E7EB), children: const [
         Text('Paga en el alojamiento', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
         SizedBox(height: 4),
         Text('El alojamiento gestionará el pago. La fecha de cargo depende de las condiciones de la reserva.', style: TextStyle(fontSize: 13)),
       ]),
-      _card(children: [
-        _tituloCard('¿Cómo quieres pagar?'),
-        Wrap(spacing: 6, runSpacing: 6, children: [
-          for (final (n, c) in marcas)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-              decoration: BoxDecoration(color: const Color(0xFFF0F0F0), borderRadius: BorderRadius.circular(3)),
-              child: Text(n, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: c)),
-            ),
-        ]),
-        const SizedBox(height: 12),
-        _campo('Nombre del titular de la tarjeta *', TextField(controller: _titular, decoration: _deco())),
-        _campo(
-          'Número de tarjeta *',
-          TextField(
-            controller: _tarjeta,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(16), _GruposDe4()],
-            decoration: _deco(prefix: const Icon(Icons.credit_card, color: Color(0xFF6B7280))),
-          ),
+      // Mismo bloque de tarjeta que vuelos, autos y atracciones.
+      Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: FormularioTarjeta(
+          titular: _titular,
+          numero: _tarjeta,
+          vencimiento: _caducidad,
+          cvv: _cvc,
+          titulo: '¿Cómo quieres pagar?',
+          nota: 'La tarjeta queda como garantía; el alojamiento gestiona el cobro.',
         ),
-        _grid2(
-          _campo(
-            'Fecha de caducidad *',
-            TextField(
-              controller: _caducidad,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4), _MesAnio()],
-              decoration: _deco(hint: 'MM/AA'),
-            ),
-          ),
-          _campo(
-            'CVC *',
-            TextField(
-              controller: _cvc,
-              keyboardType: TextInputType.number,
-              obscureText: true,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
-              decoration: _deco(hint: 'Código de 3 o 4 dígitos al reverso de la tarjeta'),
-            ),
-          ),
-        ),
-      ]),
+      ),
       _card(children: [
         // Material propio: dentro de una tarjeta con fondo, el ListTile no podría
         // pintar su tinta (aserción "ListTile background color... may be invisible").
@@ -1294,12 +1258,13 @@ class _AlojamientoCheckoutModalState extends State<AlojamientoCheckoutModal> {
             padding: const EdgeInsets.all(14),
             decoration:
                 BoxDecoration(color: const Color(0xFFF8FAFC), border: Border.all(color: const Color(0xFFE2E8F0)), borderRadius: BorderRadius.circular(8)),
-            child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            // Wrap: en celular el PIN baja debajo del PNR en vez de salirse del cuadro.
+            child: Wrap(alignment: WrapAlignment.spaceBetween, spacing: 16, runSpacing: 10, children: [
+              Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 const Text('NÚMERO DE CONFIRMACIÓN (PNR)', style: TextStyle(fontSize: 12, color: Color(0xFF64748B), fontWeight: FontWeight.w700)),
                 SelectableText(codigo, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: _C.azul, letterSpacing: 1)),
               ]),
-              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 const Text('PIN DE SEGURIDAD', style: TextStyle(fontSize: 12, color: Color(0xFF64748B), fontWeight: FontWeight.w700)),
                 Text(_pin(codigo, c['pin']), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: Color(0xFF334155))),
               ]),
@@ -1343,29 +1308,4 @@ class _Check extends StatelessWidget {
         const SizedBox(width: 4),
         Flexible(child: Text(texto, style: TextStyle(fontSize: 13, color: color, fontWeight: bold ? FontWeight.w600 : FontWeight.w400))),
       ]);
-}
-
-/// "4111111111111111" → "4111 1111 1111 1111" (como el onChange de React).
-class _GruposDe4 extends TextInputFormatter {
-  @override
-  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
-    final d = newValue.text.replaceAll(' ', '');
-    final b = StringBuffer();
-    for (var i = 0; i < d.length; i++) {
-      if (i > 0 && i % 4 == 0) b.write(' ');
-      b.write(d[i]);
-    }
-    final t = b.toString();
-    return TextEditingValue(text: t, selection: TextSelection.collapsed(offset: t.length));
-  }
-}
-
-/// "1230" → "12/30".
-class _MesAnio extends TextInputFormatter {
-  @override
-  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
-    final d = newValue.text.replaceAll('/', '');
-    final t = d.length > 2 ? '${d.substring(0, 2)}/${d.substring(2)}' : d;
-    return TextEditingValue(text: t, selection: TextSelection.collapsed(offset: t.length));
-  }
 }

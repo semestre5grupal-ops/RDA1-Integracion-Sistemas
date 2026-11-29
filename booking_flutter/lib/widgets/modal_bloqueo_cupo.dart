@@ -70,7 +70,24 @@ class _ModalBloqueoCupoState extends State<ModalBloqueoCupo> {
   // Una clave por intención de negocio: se genera al abrir y NO cambia al reintentar.
   final String _clave = const Uuid().v4();
 
-  String? _cabina;
+  /// Índice de la tarifa elegida. Antes se guardaba solo la cabina (ECONOMY): si la
+  /// aerolínea ofrece dos tarifas de la misma cabina, las dos salían marcadas y el
+  /// cupo se bloqueaba siempre con la primera, aunque el cliente eligiera la otra.
+  int? _idx;
+  VueloCabinOption? get _opcionSel => (_idx != null && _idx! < _opciones.length) ? _opciones[_idx!] : null;
+  String? get _cabina => _opcionSel?.cabinClass;
+
+  /// Total de la tarifa elegida. Antes mostraba siempre el de la oferta (la tarifa
+  /// más barata) aunque se eligiera otra. Se escala por el precio de adulto de la
+  /// tarifa elegida frente a la primera, así incluye ida y vuelta y cargos igual que el total original.
+  double get _totalSeleccion {
+    final o = _opcionSel;
+    if (o == null || _opciones.isEmpty) return widget.oferta.totalPrice;
+    final base = _opciones.first.basePassengerPrice;
+    final elegida = o.basePassengerPrice;
+    if (base <= 0 || elegida <= 0) return widget.oferta.totalPrice;
+    return widget.oferta.totalPrice * elegida / base;
+  }
   Map<String, dynamic>? _mapa;
   bool _cargandoMapa = true;
   bool _creando = false;
@@ -86,7 +103,8 @@ class _ModalBloqueoCupoState extends State<ModalBloqueoCupo> {
   void initState() {
     super.initState();
     final opciones = _opciones;
-    _cabina = opciones.any((o) => o.cabinClass == widget.cabinaInicial) ? widget.cabinaInicial : (opciones.isNotEmpty ? opciones.first.cabinClass : null);
+    final inicial = opciones.indexWhere((o) => o.cabinClass == widget.cabinaInicial);
+    _idx = inicial >= 0 ? inicial : (opciones.isNotEmpty ? 0 : null);
     _cargarMapa();
   }
 
@@ -129,7 +147,7 @@ class _ModalBloqueoCupoState extends State<ModalBloqueoCupo> {
       _error = null;
     });
     try {
-      final opcion = _opciones.firstWhere((o) => o.cabinClass == cabina);
+      final opcion = _opcionSel!;
       // Una selección por itinerario (ida y, si existe, vuelta) con la cabina elegida.
       final selections = widget.oferta.itineraries.map((it) => {'itineraryId': it.itineraryId, 'cabinClass': cabina, 'fareBrand': opcion.fareBrand}).toList();
       final respuesta = await BookingServices.crearHoldVuelo(
@@ -176,19 +194,23 @@ class _ModalBloqueoCupoState extends State<ModalBloqueoCupo> {
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: _opciones
-                .map((o) => VuelosRadioCard(
-                      activo: _cabina == o.cabinClass,
-                      nombre: _cabinEs[o.cabinClass] ?? o.cabinClass,
-                      meta: '${o.availableSeats} libres',
-                      onTap: (_creando || hold != null) ? null : () => setState(() => _cabina = o.cabinClass),
-                    ))
-                .toList(),
+            children: [
+              for (var i = 0; i < _opciones.length; i++)
+                VuelosRadioCard(
+                  activo: _idx == i,
+                  // Con dos tarifas de la misma cabina se muestra también la tarifa (Basic, Plus…).
+                  nombre: _opciones.where((x) => x.cabinClass == _opciones[i].cabinClass).length > 1
+                      ? '${_cabinEs[_opciones[i].cabinClass] ?? _opciones[i].cabinClass} · ${_opciones[i].fareBrand}'
+                      : (_cabinEs[_opciones[i].cabinClass] ?? _opciones[i].cabinClass),
+                  meta: '${_opciones[i].availableSeats} libres',
+                  onTap: (_creando || hold != null) ? null : () => setState(() => _idx = i),
+                ),
+            ],
           ),
         const SizedBox(height: 16),
         const Text.rich(TextSpan(children: [
           TextSpan(text: 'Mapa de asientos', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-          TextSpan(text: ' referencial; el hold no asigna asientos', style: TextStyle(fontSize: 11, color: VuelosModalColors.textMuted)),
+          TextSpan(text: ' de referencia · eliges tu asiento en el siguiente paso', style: TextStyle(fontSize: 11, color: VuelosModalColors.textMuted)),
         ])),
         const SizedBox(height: 6),
         if (_cargandoMapa) const VuelosModalNota('Cargando mapa de asientos…') else _MapaAsientosReferencial(mapa: _mapa),
@@ -229,7 +251,7 @@ class _ModalBloqueoCupoState extends State<ModalBloqueoCupo> {
                       onPressed: caducado
                           ? null
                           : () => Navigator.of(context).pop(
-                                ResultadoHold(hold, _opciones.firstWhere((o) => o.cabinClass == _cabina)),
+                                ResultadoHold(hold, _opcionSel!),
                               ),
                     ),
                   ),
@@ -247,7 +269,7 @@ class _ModalBloqueoCupoState extends State<ModalBloqueoCupo> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const Text('Total a bloquear', style: TextStyle(fontSize: 12, color: VuelosModalColors.textMuted)),
-                    Text(formatearMoneda(context, widget.oferta.totalPrice),
+                    Text(formatearMoneda(context, _totalSeleccion),
                         style: const TextStyle(fontSize: 18.4, fontWeight: FontWeight.w800, color: VuelosModalColors.bookingBlue)),
                   ],
                 ),
