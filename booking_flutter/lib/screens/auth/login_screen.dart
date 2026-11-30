@@ -233,9 +233,10 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 const SizedBox(height: 20),
 
-                // Enlace a Registro
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                // Enlace a Registro (Wrap: con letra grande baja a otra línea en vez de cortarse)
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     const Text('¿No tienes una cuenta? ', style: TextStyle(fontSize: 13, color: BookingColors.textMuted)),
                     InkWell(

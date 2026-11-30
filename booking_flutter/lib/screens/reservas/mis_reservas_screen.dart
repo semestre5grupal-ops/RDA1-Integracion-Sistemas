@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../widgets/booking_search_loading_view.dart';
 import 'package:provider/provider.dart';
 import '../../models/reserva.dart';
 import '../../providers/auth_provider.dart';
@@ -20,6 +21,9 @@ class MisReservasScreen extends StatefulWidget {
 
 class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindingObserver {
   bool _loading = true;
+
+  /// Hay reservas en pantalla pero se están actualizando con el servidor.
+  bool _actualizando = false;
   List<Reserva> _reservas = [];
   String _selectedVertical = 'todos'; // todos, alojamientos, vuelos, autos, atracciones
   String? _lastAuthKey;
@@ -52,7 +56,9 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
   void _startSilentPolling() {
     _pollTimer?.cancel();
     // Sondeo periódico cada 3.0s con mutex (_isPolling) para evitar sobreposición y carreras
-    _pollTimer = Timer.periodic(const Duration(milliseconds: 3000), (_) => _pollReservasSilencioso());
+    // Cada 20 s (antes 3 s): cada vuelta consulta las 4 verticales y el estado de cada
+    // reserva activa; cada 3 s saturaba el servidor y gastaba la cuota de la base de datos.
+    _pollTimer = Timer.periodic(const Duration(seconds: 20), (_) => _pollReservasSilencioso());
   }
 
   Future<void> _pollReservasSilencioso() async {
@@ -131,12 +137,38 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
 
   Future<void> _loadReservas() async {
     if (!mounted) return;
-    setState(() => _loading = true);
     final auth = Provider.of<AuthProvider>(context, listen: false);
-    final list = await BookingServices.getMisReservas(
-      token: auth.token,
-      email: auth.user?.email,
-    );
+    // Sin sesión no hay nada que pedir: antes se quedaba cargando para siempre.
+    if (!auth.isAuthenticated) {
+      setState(() {
+        _reservas = [];
+        _loading = false;
+      });
+      return;
+    }
+    // Primero lo que este teléfono ya conoce (aparece al instante); luego se actualiza.
+    final locales = await BookingServices.reservasConocidas();
+    if (!mounted) return;
+    setState(() {
+      if (_reservas.isEmpty && locales.isNotEmpty) _reservas = locales;
+      _loading = _reservas.isEmpty;
+      _actualizando = true;
+    });
+    List<Reserva> list;
+    try {
+      list = await BookingServices.getMisReservas(
+        token: auth.token,
+        email: auth.user?.email,
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _actualizando = false;
+        });
+      }
+      return;
+    }
     if (mounted) {
       // Fusión Composable: preserva las tarjetas que ya estaban visibles
       final actualizadas = List<Reserva>.from(_reservas);
@@ -162,6 +194,7 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
       setState(() {
         _reservas = actualizadas.isNotEmpty ? actualizadas : list;
         _loading = false;
+        _actualizando = false;
       });
     }
   }
@@ -270,10 +303,17 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
     }
 
     if (!mounted) return;
+    if (!ok) {
+      // No se canceló: se devuelve la tarjeta a su estado real (no se muestra "cancelada").
+      setState(() {
+        final idx = _reservas.indexWhere((item) => item.id == r.id);
+        if (idx != -1) _reservas[idx] = _reservas[idx].copyWithEstado(r.estado);
+      });
+    }
     ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(ok ? 'Reserva cancelada correctamente.' : 'No se pudo cancelar en el proveedor.'),
+        content: Text(ok ? 'Reserva cancelada correctamente.' : 'No se pudo cancelar. Tu reserva sigue activa; intenta de nuevo en unos minutos.'),
         backgroundColor: ok ? BookingColors.successGreen : BookingColors.errorRed,
       ),
     );
@@ -376,9 +416,22 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
             ),
           ),
 
+          if (_actualizando && !_loading) const LinearProgressIndicator(minHeight: 2),
           Expanded(
             child: _loading
-                ? const Center(child: CircularProgressIndicator())
+                // En vez de solo un círculo girando: mensajes que cambian por vertical,
+                // para que se note que está trabajando mientras responden los socios.
+                ? const BookingSearchLoadingView(
+                    frases: [
+                      'Cargando tus destinos…',
+                      'Revisando tus hospedajes…',
+                      'Consultando tus vuelos con las aerolíneas…',
+                      'Buscando tus autos reservados…',
+                      'Reuniendo tus entradas a atracciones…',
+                      'Casi listo, ordenando tus viajes…',
+                    ],
+                    subtitulo: 'Estamos reuniendo tus reservas de alojamientos, vuelos, autos y atracciones',
+                  )
                 : RefreshIndicator(
                     onRefresh: _loadReservas,
                     child: list.isEmpty

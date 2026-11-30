@@ -203,7 +203,7 @@ class _QuieroSerProveedorScreenState extends State<QuieroSerProveedorScreen> {
                                           mainAxisAlignment: MainAxisAlignment.center,
                                           crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
-                                            Text(t['label'] as String, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                                            Text(t['label'] as String, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
                                             Text(t['sub'] as String, style: const TextStyle(fontSize: 10, color: BookingColors.textMuted), overflow: TextOverflow.ellipsis),
                                           ],
                                         ),

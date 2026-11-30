@@ -1,12 +1,17 @@
 import 'package:flutter/material.dart';
+import '../../widgets/formulario_tarjeta.dart';
 import 'package:provider/provider.dart';
-import 'package:uuid/uuid.dart';
 import '../../models/reserva.dart';
 import '../../models/vuelo.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/api_client.dart';
 import '../../services/booking_services.dart';
 import '../../theme/booking_colors.dart';
+import '../../offline/cola_reservas.dart';
+import '../../services/telemetria.dart';
+import '../../utils/clave_compra.dart';
+import '../../utils/mapa_asientos.dart';
+import '../../widgets/mapa_asientos_view.dart';
 import '../../utils/destinos_catalog.dart';
 import '../../widgets/auth_guard_dialog.dart';
 import '../../widgets/vuelo_passengers_sheet.dart';
@@ -63,11 +68,14 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
   String? _errorMsg;
 
   String? _holdId;
+  // Una sola Idempotency-Key y un solo X-Correlation-Id por compra: un reintento tras un
+  // corte de red NO puede crear otra compra (y otro cobro).
+  final ClaveCompra _claveCompra = ClaveCompra();
   String? _holdExpiresAt;
   bool _bookingCompleted = false;
 
   // Mapa de asientos
-  List<Map<String, dynamic>> _seatsList = [];
+  MapaAsientos _mapa = const MapaAsientos('', []);
   final Set<String> _selectedSeatNumbers = {};
 
   // Pasajeros & Contacto
@@ -164,6 +172,7 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
     if (!ok || !mounted) return;
     if (!Provider.of<AuthProvider>(context, listen: false).isAuthenticated) return;
 
+    Telemetria.registrar('checkout_started', 'vuelos');
     // ModalBloqueoCupo.jsx: cabina + mapa referencial + hold con Idempotency-Key
     // generada al abrir (un doble clic ya no crea dos holds). Si el usuario cierra
     // sin bloquear, no se avanza.
@@ -192,28 +201,35 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
         _loadingSeats = true;
       });
 
-      final seg = _activeOffer.primerSegmento;
-      if (seg != null && seg.segmentId.isNotEmpty) {
-        final seatRes = await BookingServices.obtenerMapaAsientos(_activeOffer.offerId, seg.segmentId, holdId: _holdId);
-        if (mounted && seatRes != null) {
-          final rawSeats = seatRes['seats'] ?? (seatRes['data'] is Map ? seatRes['data']['seats'] : null);
-          if (rawSeats is List) {
-            setState(() {
-              _seatsList = rawSeats.whereType<Map>().map((s) => Map<String, dynamic>.from(s)).toList();
-            });
-          }
-        }
-      }
-      if (mounted) setState(() => _loadingSeats = false);
+      await _cargarMapaAsientos();
     } catch (e) {
       if (mounted) {
         setState(() {
           _creatingHold = false;
           _loadingSeats = false;
-          _errorMsg = e is ApiException ? e.userMessage : 'No se pudo bloquear la tarifa: $e';
+          _errorMsg = e is ApiException ? e.userMessageConCodigo : 'No se pudo bloquear la tarifa: $e';
         });
       }
     }
+  }
+
+  /// Mapa de asientos de la cabina pagada (contrato v2: cabins → rows → seats).
+  Future<void> _cargarMapaAsientos() async {
+    final seg = _activeOffer.primerSegmento;
+    if (seg == null || seg.segmentId.isEmpty) {
+      if (mounted) setState(() => _loadingSeats = false);
+      return;
+    }
+    if (mounted) setState(() => _loadingSeats = true);
+    final seatRes = await BookingServices.obtenerMapaAsientos(_activeOffer.offerId, seg.segmentId, holdId: _holdId);
+    if (!mounted) return;
+    setState(() {
+      _mapa = leerMapaAsientos(seatRes, cabinClass: _activeOption.cabinClass);
+      // Si algún asiento elegido ya no está libre, se quita de la selección.
+      final libres = {for (final f in _mapa.filas) for (final a in f.asientos) if (a.libre) a.numero};
+      _selectedSeatNumbers.removeWhere((n) => !libres.contains(n));
+      _loadingSeats = false;
+    });
   }
 
   Future<void> _confirmarReservaFinal() async {
@@ -244,6 +260,7 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
       return;
     }
 
+    Telemetria.registrar('payment_started', 'vuelos');
     setState(() {
       _submittingBooking = true;
       _errorMsg = null;
@@ -255,27 +272,58 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
 
       if (_selectedSeatNumbers.isNotEmpty && _holdId != null) {
         final seatsPayload = _selectedSeatNumbers.map((seatNum) => {'segmentId': segId, 'seatNumber': seatNum}).toList();
-        await BookingServices.bloquearAsientos(
-          _activeOffer.offerId,
-          _holdId!,
-          seatsPayload,
-          expiresAt: _holdExpiresAt,
-        );
+        try {
+          final lock = await BookingServices.bloquearAsientos(
+            _activeOffer.offerId,
+            _holdId!,
+            seatsPayload,
+            expiresAt: _holdExpiresAt,
+          );
+          // Si la aerolínea apartó el asiento, Booking rehace el bloqueo con un hold nuevo:
+          // la compra debe ir con ese hold (con el viejo el servidor responde 410 RELEASED).
+          final nuevoHold = lock?['holdId']?.toString();
+          if (nuevoHold != null && nuevoHold.isNotEmpty && nuevoHold != _holdId) {
+            _holdId = nuevoHold;
+            _holdExpiresAt = lock?['expiresAt']?.toString() ?? _holdExpiresAt;
+          }
+        } on ApiException catch (e) {
+          if (e.statusCode == 409) {
+            // Otra persona lo tomó primero: se recarga el mapa y se pide elegir otro.
+            await _cargarMapaAsientos();
+            if (mounted) {
+              setState(() {
+                _submittingBooking = false;
+                _errorMsg = 'Uno de los asientos que elegiste lo acaba de tomar otra persona. Elige otro asiento; no se realizó ningún cobro.';
+              });
+            }
+            return;
+          }
+          rethrow;
+        }
       }
 
       final payload = <String, dynamic>{
         'holdId': _holdId,
         'offerId': _activeOffer.offerId,
-        'passengers': _paxControllers
-            .map((p) => {
-                  'type': p.passengerType,
-                  'firstName': p.firstName.text.trim(),
-                  'lastName': p.lastName.text.trim(),
-                  'documentType': p.docType,
-                  'documentNumber': p.docNumber.text.trim(),
-                  'birthDate': p.birthDate.text.trim(),
-                })
-            .toList(),
+        'passengers': () {
+          // Asientos elegidos, en orden, para los pasajeros que ocupan asiento (los
+          // infantes van en brazos). Sin esto la aerolínea no registraba el asiento.
+          final conAsiento = _paxControllers.where((p) => p.passengerType != 'INFANT').length;
+          final reparto = asientosPorPasajero(_selectedSeatNumbers.toList(), conAsiento, segId);
+          var i = 0;
+          return _paxControllers.map((p) {
+            final asientos = p.passengerType == 'INFANT' ? const <Map<String, String>>[] : reparto[i++];
+            return {
+              'type': p.passengerType,
+              'firstName': p.firstName.text.trim(),
+              'lastName': p.lastName.text.trim(),
+              'documentType': p.docType,
+              'documentNumber': p.docNumber.text.trim(),
+              'birthDate': p.birthDate.text.trim(),
+              if (asientos.isNotEmpty) 'assignedSeats': asientos,
+            };
+          }).toList();
+        }(),
         'contact': {
           'email': _contactEmailCtrl.text.trim(),
           'phone': _contactPhoneCtrl.text.trim(),
@@ -283,17 +331,42 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
         'payment': {
           'method': 'CARD',
           'currency': _activeOffer.currency,
-          'amount': _computedTotal,
+          // Dos decimales exactos: el servidor cobra el precio congelado del hold, este
+          // monto es solo de referencia y no debe llevar restos de coma flotante.
+          'amount': double.parse(_computedTotal.toStringAsFixed(2)),
         },
       };
 
-      final resData = await BookingServices.crearReservaVuelo(
-        payload,
-        const Uuid().v4(),
-        token: token,
-      );
+      final claveReserva = _claveCompra.idempotencia(_holdId!);
+      final Map<String, dynamic> resData;
+      try {
+        resData = await BookingServices.crearReservaVuelo(
+          payload,
+          claveReserva,
+          token: token,
+          correlationId: _claveCompra.correlacion(_holdId!),
+        );
+      } catch (e) {
+        if (!esErrorDeRed(e) || !mounted) rethrow;
+        // Sin red: la reserva se guarda con la MISMA clave y se envía sola al volver. Si el
+        // precio bloqueado ya venció para entonces, el servidor la rechaza y se avisa con el motivo.
+        await Provider.of<ColaReservas>(context, listen: false).encolar(
+          tipo: 'vuelo',
+          payload: payload,
+          idempotencyKey: claveReserva,
+          titulo: 'Vuelo ${_activeOffer.origen} ➔ ${_activeOffer.destino}',
+        );
+        setState(() {
+          _submittingBooking = false;
+          _errorMsg = 'Sin conexión estable. Guardamos tu reserva y se enviará sola al volver la red (no se cobrará dos veces). Si tu precio bloqueado vence antes, te avisaremos.';
+        });
+        return;
+      }
+      _claveCompra.reiniciar();
 
       _bookingCompleted = true;
+      Telemetria.registrar('payment_succeeded', 'vuelos');
+      Telemetria.registrar('booking_confirmed', 'vuelos');
 
       final dataObj = resData['data'] is Map ? Map<String, dynamic>.from(resData['data']) : resData;
       final resId = dataObj['bookingId']?.toString() ?? dataObj['id']?.toString() ?? 'VUE-${DateTime.now().millisecondsSinceEpoch}';
@@ -322,10 +395,11 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
         MaterialPageRoute(builder: (_) => VoucherQrScreen(reserva: nuevaReserva)),
       );
     } catch (e) {
+      Telemetria.registrar('payment_failed', 'vuelos', {'error': e is ApiException ? '${e.statusCode} ${e.userMessage}' : 'error de conexión'});
       if (mounted) {
         setState(() {
           _submittingBooking = false;
-          _errorMsg = e is ApiException ? e.userMessage : 'No se pudo emitir la reserva de vuelo: $e';
+          _errorMsg = e is ApiException ? e.userMessageConCodigo : 'No se pudo emitir la reserva de vuelo: $e';
         });
       }
     }
@@ -508,54 +582,28 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
                       const SizedBox(height: 8),
                       if (_loadingSeats)
                         const Center(child: Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator()))
-                      else if (_seatsList.isEmpty)
+                      else if (_mapa.vacio)
                         const Text(
                           'La aerolínea asignará tus asientos automáticamente en check-in.',
                           style: TextStyle(fontSize: 12, color: BookingColors.textMuted),
                         )
                       else
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: _seatsList.take(36).map((s) {
-                            final numStr = s['seatNumber']?.toString() ?? s['number']?.toString() ?? '';
-                            final status = s['status']?.toString().toUpperCase() ?? 'AVAILABLE';
-                            final avail = status == 'AVAILABLE' || status == 'FREE';
-                            final selected = _selectedSeatNumbers.contains(numStr);
-                            return InkWell(
-                              onTap: !avail
-                                  ? null
-                                  : () {
-                                      setState(() {
-                                        if (selected) {
-                                          _selectedSeatNumbers.remove(numStr);
-                                        } else if (_selectedSeatNumbers.length < _pax.seatedTotal) {
-                                          _selectedSeatNumbers.add(numStr);
-                                        }
-                                      });
-                                    },
-                              child: Container(
-                                width: 42,
-                                height: 36,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: !avail ? Colors.grey.shade300 : (selected ? BookingColors.actionBlue : Colors.white),
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(
-                                    color: !avail ? Colors.grey.shade400 : (selected ? BookingColors.actionBlue : BookingColors.primaryBlue),
-                                  ),
-                                ),
-                                child: Text(
-                                  numStr,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: !avail ? Colors.grey.shade600 : (selected ? Colors.white : BookingColors.textDark),
-                                  ),
-                                ),
-                              ),
-                            );
-                          }).toList(),
+                        MapaAsientosView(
+                          mapa: _mapa,
+                          seleccionados: _selectedSeatNumbers,
+                          maximo: _pax.seatedTotal,
+                          onToggle: (n) => setState(() {
+                            if (_selectedSeatNumbers.contains(n)) {
+                              _selectedSeatNumbers.remove(n);
+                            } else if (_selectedSeatNumbers.length < _pax.seatedTotal) {
+                              _selectedSeatNumbers.add(n);
+                            } else if (_pax.seatedTotal == 1) {
+                              // Con un solo pasajero, tocar otro asiento lo cambia.
+                              _selectedSeatNumbers
+                                ..clear()
+                                ..add(n);
+                            }
+                          }),
                         ),
                     ],
                   ),
@@ -635,7 +683,7 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Contacto y Tarjeta de Pago', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                      const Text('Contacto y pago', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                       const SizedBox(height: 10),
                       TextField(
                         controller: _contactEmailCtrl,
@@ -648,27 +696,14 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
                         keyboardType: TextInputType.phone,
                         decoration: const InputDecoration(labelText: 'Teléfono E.164 (ej. +593990000000)*', border: OutlineInputBorder(), isDense: true),
                       ),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: _cardNumCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                            labelText: 'Tarjeta de crédito/débito*', prefixIcon: Icon(Icons.credit_card), border: OutlineInputBorder(), isDense: true),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                              child: TextField(
-                                  controller: _cardExpCtrl,
-                                  decoration: const InputDecoration(labelText: 'MM/AA', border: OutlineInputBorder(), isDense: true))),
-                          const SizedBox(width: 8),
-                          Expanded(
-                              child: TextField(
-                                  controller: _cardCvvCtrl,
-                                  obscureText: true,
-                                  decoration: const InputDecoration(labelText: 'CVV', border: OutlineInputBorder(), isDense: true))),
-                        ],
+                      const SizedBox(height: 12),
+                      FormularioTarjeta(
+                        numero: _cardNumCtrl,
+                        vencimiento: _cardExpCtrl,
+                        cvv: _cardCvvCtrl,
+                        titularInicial: _paxControllers.isNotEmpty
+                            ? '${_paxControllers.first.firstName.text} ${_paxControllers.first.lastName.text}'.trim()
+                            : '',
                       ),
                     ],
                   ),

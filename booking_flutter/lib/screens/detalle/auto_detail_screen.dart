@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../widgets/formulario_tarjeta.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
-import 'package:uuid/uuid.dart';
 import '../../models/auto.dart';
 import '../../models/reserva.dart';
 import '../../providers/auth_provider.dart';
@@ -11,6 +11,8 @@ import '../../theme/booking_colors.dart';
 import '../../widgets/auth_guard_dialog.dart';
 import '../../widgets/booking_rating_badge.dart';
 import '../../utils/cedula_ecuador.dart';
+import '../../offline/cola_reservas.dart';
+import '../../utils/clave_compra.dart';
 import '../../widgets/auto_voucher_modal.dart';
 
 class AutoDetailScreen extends StatefulWidget {
@@ -38,6 +40,7 @@ class AutoDetailScreen extends StatefulWidget {
 }
 
 class _AutoDetailScreenState extends State<AutoDetailScreen> {
+  final ClavePorContenido _claveReserva = ClavePorContenido();
   static const double _coberturaTotalPorDia = 18.0;
   static const double _recargoJovenPorDiaDefault = 15.0;
 
@@ -340,11 +343,11 @@ class _AutoDetailScreenState extends State<AutoDetailScreen> {
                       ],
                     ),
                     const SizedBox(height: 10),
-                    TextField(
-                      controller: cardCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration:
-                          const InputDecoration(labelText: 'Tarjeta de pago y garantía*', prefixIcon: Icon(Icons.credit_card), border: OutlineInputBorder()),
+                    FormularioTarjeta(
+                      numero: cardCtrl,
+                      titularInicial: nameCtrl.text,
+                      titulo: 'Pago y garantía con tarjeta',
+                      nota: 'La misma tarjeta se usa como garantía al retirar el auto.',
                     ),
                     const SizedBox(height: 14),
                     SizedBox(
@@ -411,11 +414,28 @@ class _AutoDetailScreenState extends State<AutoDetailScreen> {
                                     'metodo_pago': 'TARJETA',
                                   };
 
-                                  final resData = await BookingServices.reservarAuto(
-                                    payload,
-                                    const Uuid().v4(),
-                                    token: token,
-                                  );
+                                  // Misma Idempotency-Key si se reintenta la misma reserva (corte de red):
+                                  // no se cobra dos veces. Cambia solo si cambian los datos.
+                                  final claveReserva = _claveReserva.para(payload);
+                                  final Map<String, dynamic> resData;
+                                  try {
+                                    resData = await BookingServices.reservarAuto(payload, claveReserva, token: token);
+                                  } catch (e) {
+                                    if (!esErrorDeRed(e) || !mounted) rethrow;
+                                    // Sin red: se guarda con la MISMA clave y se envía sola al volver.
+                                    await Provider.of<ColaReservas>(this.context, listen: false).encolar(
+                                      tipo: 'auto',
+                                      payload: payload,
+                                      idempotencyKey: claveReserva,
+                                      titulo: 'Renta: ${_auto.carDisplayName}',
+                                    );
+                                    setModal(() {
+                                      submitting = false;
+                                      errorMsg = 'Sin conexión estable. Guardamos tu reserva y se enviará sola al volver la red (no se cobrará dos veces).';
+                                    });
+                                    return;
+                                  }
+                                  _claveReserva.reiniciar();
 
                                   final dataObj = resData['data'] is Map ? Map<String, dynamic>.from(resData['data']) : resData;
                                   final resId = dataObj['order_id']?.toString() ?? dataObj['id']?.toString() ?? 'AUTO-${DateTime.now().millisecondsSinceEpoch}';
@@ -471,7 +491,7 @@ class _AutoDetailScreenState extends State<AutoDetailScreen> {
                                 } catch (e) {
                                   setModal(() {
                                     submitting = false;
-                                    errorMsg = e is ApiException ? e.userMessage : 'No se pudo reservar el auto: $e';
+                                    errorMsg = e is ApiException ? e.userMessageConCodigo : 'No se pudo reservar el auto: $e';
                                   });
                                 }
                               },

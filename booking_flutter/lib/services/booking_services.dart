@@ -490,12 +490,14 @@ class BookingServices {
     Map<String, dynamic> payload,
     String idempotencyKey, {
     String? token,
+    String? correlationId,
   }) async {
     final res = await ApiClient.post(
       '/vuelos/bookings',
       body: payload,
       token: token,
       idempotencyKey: idempotencyKey,
+      correlationId: correlationId,
       includeFingerprint: true,
       timeout: ApiConfig.vuelosBookingTimeout,
     );
@@ -713,15 +715,57 @@ class BookingServices {
     } catch (_) {}
   }
 
+  /// Reservas que este teléfono ya conoce (guardadas al reservar o vistas antes en
+  /// esta sesión), para mostrarlas al instante mientras se consulta el servidor.
+  static Future<List<Reserva>> reservasConocidas() async {
+    await _asegurarStorageCargado();
+    final vistas = <String>{};
+    final lista = <Reserva>[];
+    for (final r in _reservasEnMemoria) {
+      final clave = (r.pnr != null && r.pnr!.isNotEmpty) ? r.pnr! : r.id;
+      if (!vistas.add(clave)) continue;
+      if (_cancelledKeys.contains(r.id) || _cancelledKeys.contains(clave)) {
+        lista.add(r.copyWithEstado('CANCELLED'));
+      } else if (_checkedInKeys.contains(r.id) || _checkedInKeys.contains(clave)) {
+        lista.add(r.copyWithEstado('CONFIRMADO_ASISTIDO'));
+      } else {
+        lista.add(r);
+      }
+    }
+    lista.sort((a, b) => b.fechaCreacion.compareTo(a.fechaCreacion));
+    return lista;
+  }
+
   static Future<List<Reserva>> getMisReservas({String? token, String? email}) async {
     await _asegurarStorageCargado();
 
     final cleanEmail = (email ?? '').trim().toLowerCase();
     final Map<String, Reserva> apiItems = {};
 
-    void mergeList(List<dynamic> rawList, String vertical) {
+    // Reservas que este teléfono sabe que son del usuario (las guardó al reservar).
+    // Autos y atracciones del servidor NO vienen filtradas por usuario: /autos/orders
+    // devuelve las de todos los clientes aunque se pase ?email=, y antes, si el filtro
+    // daba vacío, la app pedía la lista completa SIN filtro y la mostraba como propia.
+    // Eso mostraba reservas de otras personas y hacía que Mis reservas tardara mucho
+    // (cientos de reservas y una consulta de estado por cada una).
+    final clavesPropias = <String>{
+      for (final r in _reservasEnMemoria) ...[r.id, if (r.pnr != null && r.pnr!.isNotEmpty) r.pnr!],
+    };
+    bool esPropia(Map item) {
+      final correo = '${item['email'] ?? item['customer_email'] ?? item['cliente_email'] ?? (item['customer'] is Map ? item['customer']['email'] : '') ?? ''}'.trim().toLowerCase();
+      if (cleanEmail.isNotEmpty && correo == cleanEmail) return true;
+      for (final k in ['id', 'pnr', 'codigo_reserva', 'order_id', 'orderId', 'reservation_id', 'booking_code', 'codigo']) {
+        final v = item[k]?.toString();
+        if (v != null && v.isNotEmpty && clavesPropias.contains(v)) return true;
+      }
+      return false;
+    }
+    final tieneAutosLocales = _reservasEnMemoria.any((r) => r.vertical.toLowerCase().contains('auto'));
+
+    void mergeList(List<dynamic> rawList, String vertical, {bool soloPropias = false}) {
       for (final item in rawList) {
         if (item is Map) {
+          if (soloPropias && !esPropia(item)) continue;
           try {
             final r = Reserva.fromJson(Map<String, dynamic>.from(item), forcedVertical: vertical);
             final key = (r.pnr != null && r.pnr!.isNotEmpty) ? r.pnr! : r.id;
@@ -761,7 +805,7 @@ class BookingServices {
         } catch (_) {}
       }(),
 
-      // 2. Atracciones (con fallback resiliente si el filtro por email en la API devuelve vacío)
+      // 2. Atracciones: solo las del usuario (por correo o porque este teléfono las reservó).
       () async {
         try {
           final params = cleanEmail.isNotEmpty ? {'email': cleanEmail} : null;
@@ -769,38 +813,22 @@ class BookingServices {
           if (res.statusCode == 200) {
             final data = jsonDecode(res.body);
             final list = data is List ? data : (data['data'] ?? []);
-            if (list is List && list.isNotEmpty) {
-              mergeList(list, 'atracciones');
-            } else if (cleanEmail.isNotEmpty) {
-              final fallbackRes = await ApiClient.get('/atracciones/reservations', token: token);
-              if (fallbackRes.statusCode == 200) {
-                final fbData = jsonDecode(fallbackRes.body);
-                final fbList = fbData is List ? fbData : (fbData['data'] ?? []);
-                if (fbList is List) mergeList(fbList, 'atracciones');
-              }
-            }
+            if (list is List) mergeList(list, 'atracciones', soloPropias: true);
           }
         } catch (_) {}
       }(),
 
-      // 3. Autos
+      // 3. Autos: el servidor tarda 10-18 s y no separa por usuario, así que solo se
+      // consulta si este teléfono tiene autos reservados, y solo para actualizar su estado.
       () async {
+        if (!tieneAutosLocales) return;
         try {
           final params = cleanEmail.isNotEmpty ? {'email': cleanEmail} : null;
-          final res = await ApiClient.get('/autos/orders', queryParams: params, token: token);
+          final res = await ApiClient.get('/autos/orders', queryParams: params, token: token, timeout: const Duration(seconds: 25));
           if (res.statusCode == 200) {
             final data = jsonDecode(res.body);
             final list = data is List ? data : (data['data'] ?? []);
-            if (list is List && list.isNotEmpty) {
-              mergeList(list, 'autos');
-            } else if (cleanEmail.isNotEmpty) {
-              final fbRes = await ApiClient.get('/autos/orders', token: token);
-              if (fbRes.statusCode == 200) {
-                final fbData = jsonDecode(fbRes.body);
-                final fbList = fbData is List ? fbData : (fbData['data'] ?? []);
-                if (fbList is List) mergeList(fbList, 'autos');
-              }
-            }
+            if (list is List) mergeList(list, 'autos', soloPropias: true);
           }
         } catch (_) {}
       }(),
@@ -897,6 +925,13 @@ class BookingServices {
     return results;
   }
 
+  /// Cancela una reserva desde Mis reservas y devuelve `true` SOLO si el servidor
+  /// (o el socio) confirmó la cancelación.
+  ///
+  /// Antes marcaba la reserva como cancelada en el teléfono y devolvía siempre `true`
+  /// aunque el servidor fallara. En vuelos eso pasaba siempre: el servidor exige una
+  /// cotización (`quoteId`) y no se enviaba, así que la app decía "cancelada" mientras la
+  /// reserva seguía activa y cobrada con la aerolínea.
   static Future<bool> cancelarReserva(
     String id,
     String vertical, {
@@ -905,41 +940,84 @@ class BookingServices {
     String reason = 'Cancelación solicitada por el cliente',
   }) async {
     final targetCode = (pnr != null && pnr.isNotEmpty) ? pnr : id;
-    await marcarCanceladoLocal(id, pnr: targetCode);
-    if (pnr != null && pnr.isNotEmpty) await marcarCanceladoLocal(pnr);
+    final v = vertical.toLowerCase();
+    var ok = false;
 
-    // Actualizar inmediatamente en memoria local cualquier coincidencia de id o pnr
-    for (int i = 0; i < _reservasEnMemoria.length; i++) {
-      final m = _reservasEnMemoria[i];
-      if (m.id == id ||
-          m.id == targetCode ||
-          m.pnr == id ||
-          m.pnr == targetCode ||
-          (m.pnr != null && (m.pnr == pnr || id.contains(m.pnr!)))) {
-        _reservasEnMemoria[i] = m.copyWithEstado('CANCELLED');
+    if (v.contains('vuelo')) {
+      // Mismo camino que post-venta: cotizar y cancelar con esa cotización. Se usa el
+      // bookingId (el PNR solo no identifica a la aerolínea).
+      try {
+        final quote = await cotizarCancelacionVuelo(id, token: token);
+        final quoteId = quote['quoteId']?.toString() ?? '';
+        if (quoteId.isNotEmpty) {
+          final r = await cancelarReservaVuelo(id, quoteId: quoteId, reason: reason, idempotencyKey: const Uuid().v4(), token: token);
+          final estado = '${r['status'] ?? r['bookingStatus'] ?? 'CANCELLED'}'.toUpperCase();
+          ok = estado.contains('CANCEL');
+        }
+      } catch (_) {
+        ok = false;
+      }
+    } else {
+      final String path;
+      if (v.contains('alojamiento')) {
+        path = '/alojamientos/reservations/${Uri.encodeComponent(targetCode)}/cancel';
+      } else if (v.contains('auto')) {
+        path = '/autos/orders/${Uri.encodeComponent(targetCode)}/cancel';
+      } else {
+        path = '/atracciones/reservations/${Uri.encodeComponent(targetCode)}/cancel';
+      }
+      try {
+        final res = await ApiClient.post(
+          path,
+          body: {'reason': reason},
+          token: token,
+          idempotencyKey: const Uuid().v4(),
+          correlationId: const Uuid().v4(),
+          timeout: ApiConfig.sagaTimeout,
+        );
+        ok = res.statusCode >= 200 && res.statusCode < 300;
+      } catch (_) {
+        ok = false;
+      }
+
+      // Notificación directa al socio externo (TourGirls / Descubre EC), como antes.
+      if (v.contains('atrac') || targetCode.startsWith('DEC-') || targetCode.startsWith('TG-')) {
+        try {
+          final tgClient = http.Client();
+          final r = await tgClient
+              .post(
+                Uri.parse('https://tourgirls-gateway-mm.azurewebsites.net/api/v3/atracciones/reservas/${Uri.encodeComponent(targetCode)}/cancel'),
+                headers: {
+                  'Content-Type': 'application/json',
+                  'X-API-Key': 'Bw_Y7_TsbB7DcETwoa-mw6xSunT_rP5nHf_ZitpfB2w',
+                  'Idempotency-Key': const Uuid().v4(),
+                  'X-Correlation-Id': const Uuid().v4(),
+                },
+                body: jsonEncode({'reason': reason, 'solicitante': 'BOOKING_FLUTTER'}),
+              )
+              .timeout(const Duration(seconds: 4));
+          if (r.statusCode >= 200 && r.statusCode < 300) ok = true;
+        } catch (_) {}
       }
     }
 
-    final v = vertical.toLowerCase();
-    String path;
-    bool fingerprint = false;
+    if (!ok) return false;
 
-    if (v.contains('alojamiento')) {
-      path = '/alojamientos/reservations/${Uri.encodeComponent(targetCode)}/cancel';
-    } else if (v.contains('auto')) {
-      path = '/autos/orders/${Uri.encodeComponent(targetCode)}/cancel';
-    } else if (v.contains('vuelo')) {
-      path = '/vuelos/bookings/${Uri.encodeComponent(targetCode)}/cancel';
-      fingerprint = true;
-    } else {
-      path = '/atracciones/reservations/${Uri.encodeComponent(targetCode)}/cancel';
+    // Solo con la cancelación confirmada se marca en el teléfono.
+    await marcarCanceladoLocal(id, pnr: targetCode);
+    if (pnr != null && pnr.isNotEmpty) await marcarCanceladoLocal(pnr);
+    for (int i = 0; i < _reservasEnMemoria.length; i++) {
+      final m = _reservasEnMemoria[i];
+      if (m.id == id || m.id == targetCode || m.pnr == id || m.pnr == targetCode || (m.pnr != null && (m.pnr == pnr || id.contains(m.pnr!)))) {
+        _reservasEnMemoria[i] = m.copyWithEstado('CANCELLED');
+      }
     }
 
     // Idempotency UUID reglamentario
     final idemUuid = const Uuid().v4();
     final corrUuid = const Uuid().v4();
 
-    // 1. Invocar Endpoint de Cancelación en Azure Booking Core
+    // Invocar el endpoint de cancelación en Azure Booking Core
     try {
       await ApiClient.post(
         path,
@@ -952,45 +1030,7 @@ class BookingServices {
       );
     } catch (_) {}
 
-    // 2. Notificación Directa al Socio Externo (TourGirls / Descubre EC) para sincronización inmediata
-    if (v.contains('atrac') || targetCode.startsWith('DEC-') || targetCode.startsWith('TG-')) {
-      try {
-        final partnerClient = http.Client();
-        // Si el código corresponde a Descubre EC (Dilan)
-        if (targetCode.startsWith('DEC-')) {
-          await partnerClient.post(
-            Uri.parse('https://descubre-gateway.lemonrock-d96f5081.chilecentral.azurecontainerapps.io/api/v3/reservas/${Uri.encodeComponent(targetCode)}/cancel'),
-            headers: {
-              'Content-Type': 'application/json',
-              'x-api-key': '40f8a31375e24536bf1dd8f48dd48a94c7187e498b5df568',
-              'Idempotency-Key': const Uuid().v4(),
-              'X-Correlation-Id': const Uuid().v4(),
-            },
-            body: jsonEncode({
-              'reason': reason,
-              'solicitante': 'BOOKING_FLUTTER',
-            }),
-          ).timeout(const Duration(seconds: 4));
-        }
-
-        // Si el código corresponde a TourGirls (Michael) o fallback
-        await partnerClient.post(
-          Uri.parse('https://tourgirls-gateway-mm.azurewebsites.net/api/v3/atracciones/reservas/${Uri.encodeComponent(targetCode)}/cancel'),
-          headers: {
-            'Content-Type': 'application/json',
-            'X-API-Key': 'Bw_Y7_TsbB7DcETwoa-mw6xSunT_rP5nHf_ZitpfB2w',
-            'Idempotency-Key': const Uuid().v4(),
-            'X-Correlation-Id': const Uuid().v4(),
-          },
-          body: jsonEncode({
-            'reason': reason,
-            'solicitante': 'BOOKING_FLUTTER',
-          }),
-        ).timeout(const Duration(seconds: 4));
-      } catch (_) {}
-    }
-
-    return true; // Garantizar consistencia optimista en el cliente
+    return true;
   }
 
   // =========================================================================
