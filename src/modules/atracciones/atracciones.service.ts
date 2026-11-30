@@ -487,7 +487,7 @@ export class AtraccionesService implements OnModuleInit {
     try {
       const { data } = await firstValueFrom(
         this.httpService.get(
-          'https://descubre-gateway.livelymoss-5ea81cc6.chilecentral.azurecontainerapps.io/api/v3/atracciones?limit=50',
+          'https://descubre-gateway.lemonrock-d96f5081.chilecentral.azurecontainerapps.io/api/v3/atracciones?limit=50',
           {
             headers: { 'x-api-key': '40f8a31375e24536bf1dd8f48dd48a94c7187e498b5df568' },
             timeout: 6000,
@@ -702,7 +702,7 @@ export class AtraccionesService implements OnModuleInit {
   // 1.3.B. SINCRONIZACIÓN CROSS-PLATFORM DE CLIENTES CON DILAN (Descubre EC)
   // ============================================================================
   async sincronizarClienteConDilan(customer: { nombre: string; email: string; identificacion: string; telefono: string }): Promise<any> {
-    const base = 'https://descubre-gateway.livelymoss-5ea81cc6.chilecentral.azurecontainerapps.io/api/v3';
+    const base = 'https://descubre-gateway.lemonrock-d96f5081.chilecentral.azurecontainerapps.io/api/v3';
     const headers = { 'x-api-key': '40f8a31375e24536bf1dd8f48dd48a94c7187e498b5df568' };
 
     // 1. Consultar si ya existe en Dilan por identificación
@@ -1047,7 +1047,7 @@ export class AtraccionesService implements OnModuleInit {
       // Probar directamente por ID contra todos los socios en PARALELO ultra rápido (3500ms timeout)
       const partnersToProbe = [
         { code: 'NODE_ATR_MOLINA', url: `https://tourgirls-gateway-mm.azurewebsites.net/api/v3/atracciones/${id}`, key: 'Bw_Y7_TsbB7DcETwoa-mw6xSunT_rP5nHf_ZitpfB2w' },
-        { code: 'NODE_ATR_DILAN', url: `https://descubre-gateway.livelymoss-5ea81cc6.chilecentral.azurecontainerapps.io/api/v3/atracciones/${id}`, key: '40f8a31375e24536bf1dd8f48dd48a94c7187e498b5df568' },
+        { code: 'NODE_ATR_DILAN', url: `https://descubre-gateway.lemonrock-d96f5081.chilecentral.azurecontainerapps.io/api/v3/atracciones/${id}`, key: '40f8a31375e24536bf1dd8f48dd48a94c7187e498b5df568' },
         { code: 'NODE_ATR_ARIEL', url: `https://ecuatravel-atracciones-api.azurewebsites.net/api/v3/atracciones/${id}`, key: 'atr-ariel-ecua-travel-2026' },
         { code: 'NODE_ATR_ALISSON', url: `https://alisson-atracciones-api.azurewebsites.net/api/v3/atracciones/${id}`, key: 'atr-f575172d62a81d51e87fbc0a37952d984ce1c078' },
         { code: 'NODE_ATR_GLORIA', url: `https://ms-catalog.yellowsky-d7d7b363.brazilsouth.azurecontainerapps.io/api/v3/atracciones/${id}`, key: null },
@@ -1508,7 +1508,7 @@ export class AtraccionesService implements OnModuleInit {
       try {
         const { data } = await firstValueFrom(
           this.httpService.get(
-            `https://descubre-gateway.livelymoss-5ea81cc6.chilecentral.azurecontainerapps.io/api/v3/atracciones/${id}/disponibilidad`,
+            `https://descubre-gateway.lemonrock-d96f5081.chilecentral.azurecontainerapps.io/api/v3/atracciones/${id}/disponibilidad`,
             {
               params: { date: targetDate },
               headers: { 'x-api-key': '40f8a31375e24536bf1dd8f48dd48a94c7187e498b5df568' },
@@ -2608,7 +2608,7 @@ export class AtraccionesService implements OnModuleInit {
       try {
         const response = await firstValueFrom(
           this.httpService.post(
-            'https://descubre-gateway.livelymoss-5ea81cc6.chilecentral.azurecontainerapps.io/api/v3/reservas',
+            'https://descubre-gateway.lemonrock-d96f5081.chilecentral.azurecontainerapps.io/api/v3/reservas',
             dilanPayload,
             {
               headers: {
@@ -3984,7 +3984,7 @@ export class AtraccionesService implements OnModuleInit {
             try {
               const { data } = await firstValueFrom(
                 this.httpService.get(
-                  `https://descubre-gateway.livelymoss-5ea81cc6.chilecentral.azurecontainerapps.io/api/v3/reservas/${r.id}`,
+                  `https://descubre-gateway.lemonrock-d96f5081.chilecentral.azurecontainerapps.io/api/v3/reservas/${r.id}`,
                   {
                     headers: { 'x-api-key': '40f8a31375e24536bf1dd8f48dd48a94c7187e498b5df568' },
                     timeout: 4500,

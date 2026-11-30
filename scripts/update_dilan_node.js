@@ -12,7 +12,7 @@ async function run() {
   
   const query = `
     UPDATE schema_proveedores.config_proveedor
-    SET base_url_rest = 'https://descubre-gateway.livelymoss-5ea81cc6.chilecentral.azurecontainerapps.io/api/v3',
+    SET base_url_rest = 'https://descubre-gateway.lemonrock-d96f5081.chilecentral.azurecontainerapps.io/api/v3',
         api_key = '40f8a31375e24536bf1dd8f48dd48a94c7187e498b5df568',
         nombre_proveedor = 'Descubre EC (Dilan Mendoza - Azure Container Apps)',
         descripcion = 'Catálogo de 24 tours y atracciones en Ecuador (Azure Container Apps 11 microservicios)'

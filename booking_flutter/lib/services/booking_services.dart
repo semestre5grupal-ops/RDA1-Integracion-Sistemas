@@ -955,8 +955,26 @@ class BookingServices {
     // 2. Notificación Directa al Socio Externo (TourGirls / Descubre EC) para sincronización inmediata
     if (v.contains('atrac') || targetCode.startsWith('DEC-') || targetCode.startsWith('TG-')) {
       try {
-        final tgClient = http.Client();
-        await tgClient.post(
+        final partnerClient = http.Client();
+        // Si el código corresponde a Descubre EC (Dilan)
+        if (targetCode.startsWith('DEC-')) {
+          await partnerClient.post(
+            Uri.parse('https://descubre-gateway.lemonrock-d96f5081.chilecentral.azurecontainerapps.io/api/v3/reservas/${Uri.encodeComponent(targetCode)}/cancel'),
+            headers: {
+              'Content-Type': 'application/json',
+              'x-api-key': '40f8a31375e24536bf1dd8f48dd48a94c7187e498b5df568',
+              'Idempotency-Key': const Uuid().v4(),
+              'X-Correlation-Id': const Uuid().v4(),
+            },
+            body: jsonEncode({
+              'reason': reason,
+              'solicitante': 'BOOKING_FLUTTER',
+            }),
+          ).timeout(const Duration(seconds: 4));
+        }
+
+        // Si el código corresponde a TourGirls (Michael) o fallback
+        await partnerClient.post(
           Uri.parse('https://tourgirls-gateway-mm.azurewebsites.net/api/v3/atracciones/reservas/${Uri.encodeComponent(targetCode)}/cancel'),
           headers: {
             'Content-Type': 'application/json',
