@@ -980,11 +980,27 @@ class BookingServices {
         ok = false;
       }
 
-      // Notificación directa al socio externo (TourGirls / Descubre EC), como antes.
+      // Notificación directa al socio externo (Descubre EC / TourGirls) para sincronización inmediata.
       if (v.contains('atrac') || targetCode.startsWith('DEC-') || targetCode.startsWith('TG-')) {
         try {
-          final tgClient = http.Client();
-          final r = await tgClient
+          final partnerClient = http.Client();
+          if (targetCode.startsWith('DEC-')) {
+            final dr = await partnerClient
+                .post(
+                  Uri.parse('https://descubre-gateway.lemonrock-d96f5081.chilecentral.azurecontainerapps.io/api/v3/reservas/${Uri.encodeComponent(targetCode)}/cancel'),
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'x-api-key': '40f8a31375e24536bf1dd8f48dd48a94c7187e498b5df568',
+                    'Idempotency-Key': const Uuid().v4(),
+                    'X-Correlation-Id': const Uuid().v4(),
+                  },
+                  body: jsonEncode({'reason': reason, 'solicitante': 'BOOKING_FLUTTER'}),
+                )
+                .timeout(const Duration(seconds: 4));
+            if (dr.statusCode >= 200 && dr.statusCode < 300) ok = true;
+          }
+
+          final r = await partnerClient
               .post(
                 Uri.parse('https://tourgirls-gateway-mm.azurewebsites.net/api/v3/atracciones/reservas/${Uri.encodeComponent(targetCode)}/cancel'),
                 headers: {
@@ -1012,23 +1028,6 @@ class BookingServices {
         _reservasEnMemoria[i] = m.copyWithEstado('CANCELLED');
       }
     }
-
-    // Idempotency UUID reglamentario
-    final idemUuid = const Uuid().v4();
-    final corrUuid = const Uuid().v4();
-
-    // Invocar el endpoint de cancelación en Azure Booking Core
-    try {
-      await ApiClient.post(
-        path,
-        body: {'reason': reason},
-        token: token,
-        idempotencyKey: idemUuid,
-        correlationId: corrUuid,
-        includeFingerprint: fingerprint,
-        timeout: ApiConfig.sagaTimeout,
-      );
-    } catch (_) {}
 
     return true;
   }
