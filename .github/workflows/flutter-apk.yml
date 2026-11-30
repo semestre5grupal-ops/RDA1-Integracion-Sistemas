@@ -1,17 +1,23 @@
 name: Flutter APK
 
-# Compila el APK de la app móvil (rama flutter-apk-completar) y lo publica con un enlace fijo propio,
-# distinto del de main (apk-flutter-latest) para que una compilación de main no lo reemplace:
+# Compila el APK de la app móvil (main y flutter-apk-completar) y lo publica con un enlace fijo propio,
+# que es el que revisa el aviso de actualización dentro de la app:
 #   https://github.com/<repo>/releases/download/apk-movil-latest/booking.apk
-# Solo corre en la rama de la app móvil (o a mano) y no toca el backend ni la web.
+# Solo corre cuando cambia la app (booking_flutter/) y no toca el backend ni la web.
 on:
   push:
-    branches: [flutter-apk-completar]
+    branches: [main, flutter-apk-completar]
     paths: ['booking_flutter/**', '.github/workflows/flutter-apk.yml']
   workflow_dispatch:
 
 permissions:
   contents: write
+
+# Si llegan dos cambios seguidos (por ejemplo, a main y a la rama), se publica solo el último
+# para que no se pisen al reemplazar el APK del enlace fijo.
+concurrency:
+  group: apk-movil
+  cancel-in-progress: true
 
 jobs:
   apk:
@@ -79,7 +85,7 @@ jobs:
           gh release delete apk-movil-latest --cleanup-tag -y || true
           gh release create apk-movil-latest booking.apk version.json \
             --prerelease --target "$GITHUB_SHA" \
-            --title "APK de prueba (rama flutter-apk-completar)" \
+            --title "APK Booking (compilación ${{ github.run_number }})" \
             --notes "Compilado desde $GITHUB_SHA (compilación ${{ github.run_number }}). Solo para pruebas."
       - uses: actions/upload-artifact@v4
         with:
