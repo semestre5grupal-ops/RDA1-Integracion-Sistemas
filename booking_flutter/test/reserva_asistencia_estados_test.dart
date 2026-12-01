@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:booking_flutter/models/auto.dart';
 import 'package:booking_flutter/models/reserva.dart';
 import 'package:booking_flutter/services/booking_services.dart';
 
@@ -162,6 +163,45 @@ void main() {
       }
 
       expect(finalStatus, 'CANCELLED');
+    });
+
+    test('Reserva.fromJson maneja checkin como Map (check-in de autos) sin dañar fechas', () {
+      final r = Reserva.fromJson({
+        'order_id': 'CARBMNRQ',
+        'pnr': 'CARBMNRQ',
+        'status': 'CONFIRMADO_ASISTIDO',
+        'pickup_date': '2026-12-15',
+        'dropoff_date': '2026-12-17',
+        'checkin': {'status': 'COMPLETED', 'placa': 'APK-1234'},
+        'vehiculo': {'marca': 'APK', 'modelo': 'APK1'},
+        'total_price': {'total': 202.4},
+      }, forcedVertical: 'autos');
+
+      expect(r.vertical, 'autos');
+      expect(r.fecha, '2026-12-15');
+      expect(r.checkin, '2026-12-15');
+      expect(r.checkout, '2026-12-17');
+      expect(r.esAsistido, isTrue);
+    });
+
+    test('Auto.noDisponibleTotal oculta unidades reservadas o sin stock en búsqueda', () {
+      final reservado = Auto.fromJson({
+        'vehicle_id': 'auto-apk-1234',
+        'marca': 'APK',
+        'modelo': 'APK1',
+        'estado': 'RESERVADO',
+        'unidades_disponibles': 0,
+      });
+      final disponible = Auto.fromJson({
+        'vehicle_id': 'auto-apk-1234',
+        'marca': 'APK',
+        'modelo': 'APK1',
+        'estado': 'DISPONIBLE',
+        'unidades_disponibles': 1,
+      });
+
+      expect(reservado.noDisponibleTotal, isTrue);
+      expect(disponible.noDisponibleTotal, isFalse);
     });
   });
 }

@@ -110,8 +110,11 @@ class Reserva {
                   : 'Actividad Turística';
     }
 
-    final fechaStr = (json['checkin'] ??
+    final checkinStr = json['checkin'] is String ? json['checkin'].toString() : null;
+    final checkoutStr = json['checkout'] is String ? json['checkout'].toString() : null;
+    final fechaStr = (checkinStr ??
             json['pickup_date'] ??
+            json['fecha_inicio'] ??
             json['departureDate'] ??
             json['fecha'] ??
             json['date'] ??
@@ -140,9 +143,9 @@ class Reserva {
       servicioNombre: nombre,
       proveedor: json['proveedor']?.toString() ?? json['proveedor_codigo']?.toString() ?? json['destino']?.toString(),
       fecha: fechaStr.isNotEmpty ? fechaStr : created.toIso8601String().split('T').first,
-      hora: json['hora']?.toString() ?? json['time']?.toString(),
-      checkin: json['checkin']?.toString(),
-      checkout: json['checkout']?.toString(),
+      hora: json['hora']?.toString() ?? json['pickup_time']?.toString() ?? json['time']?.toString(),
+      checkin: checkinStr ?? json['pickup_date']?.toString() ?? json['fecha_inicio']?.toString(),
+      checkout: checkoutStr ?? json['dropoff_date']?.toString() ?? json['fecha_fin']?.toString(),
       total: totalVal,
       estado: (json['status'] ?? json['estado'] ?? 'CONFIRMADA').toString().toUpperCase(),
       voucherQr: json['voucher_qr']?.toString() ??

@@ -204,6 +204,11 @@ class _AutosSearchScreenState extends State<AutosSearchScreen> {
 
   List<Auto> get _filteredAutos {
     var list = _autos.where((a) {
+      // Ocultar vehículos no disponibles (reservados desde la fecha o en limpieza/cooldown)
+      if (a.noDisponibleTotal || a.enCooldown) {
+        return false;
+      }
+
       if (_activeCategoryChip != 'ALL' && !a.matchesVehicleCategory(_activeCategoryChip)) {
         return false;
       }

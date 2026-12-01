@@ -546,29 +546,32 @@ export class AutosCircuitBreakerAdapter {
 
           for (const ord of matchingOrders) {
             const ordStatus = (ord.status || ord.estado || '').toUpperCase();
-            const oPickup = ord.pickup_date || ord.retiro?.fecha || ord.pickup || ord.fecha_inicio;
-            const oDropoff = ord.dropoff_date || ord.devolucion?.fecha || ord.dropoff || ord.fecha_fin;
-            if (ordStatus === 'CONFIRMADO_ASISTIDO' || ordStatus === 'ENTREGADO' || ord.rentalStatus === 'PICKED_UP' || ord.rental_status === 'PICKED_UP') {
-              // Solo bloquear si las fechas de búsqueda solapan con el período real de la orden;
-              // si ya terminó (oDropoff < searchPickup) o es para fechas futuras distintas, el auto queda libre.
-              if (searchPickup && searchDropoff && oPickup && oDropoff) {
-                if (searchPickup <= oDropoff && searchDropoff >= oPickup) {
+            const rentalSt = (ord.rentalStatus || ord.rental_status || '').toUpperCase();
+            // Si la orden ya fue devuelta o completada, no bloquea fechas futuras (el cooldown de 2h se valida aparte)
+            if (rentalSt === 'RETURNED' || ordStatus === 'RETURNED' || ordStatus === 'DEVUELTO' || ordStatus === 'COMPLETADA') {
+              continue;
+            }
+            const oPickupRaw = ord.pickup_date || ord.retiro?.fecha || ord.pickup || ord.fecha_inicio;
+            const oPickupDate = oPickupRaw ? String(oPickupRaw).split('T')[0] : '';
+            const searchDropDate = searchDropoff ? String(searchDropoff).split('T')[0] : '';
+
+            if (ordStatus === 'CONFIRMADO_ASISTIDO' || ordStatus === 'ENTREGADO' || rentalSt === 'PICKED_UP') {
+              // Disponible solo en fechas estrictamente anteriores a la reserva (searchDropDate < oPickupDate);
+              // bloqueado en la reserva y en cualquier fecha posterior (searchDropDate >= oPickupDate).
+              if (searchPickup && searchDropDate && oPickupDate) {
+                if (searchDropDate >= oPickupDate) {
                   isAssisted = true;
                   overlappingCount++;
                 }
-                // Si no hay solapamiento, la orden ya terminó → no bloquear
               } else {
-                // Sin fechas de búsqueda: bloquear por precaución (comportamiento previo conservador)
                 isAssisted = true;
                 overlappingCount++;
               }
             } else if (ordStatus === 'RESERVADO' || ordStatus === 'CONFIRMED' || ordStatus === 'PENDING') {
-              if (searchPickup && searchDropoff) {
-                if (oPickup && oDropoff) {
-                  if (searchPickup <= oDropoff && searchDropoff >= oPickup) {
-                    overlappingCount++;
-                  }
-                } else {
+              // Disponible solo en fechas estrictamente anteriores a la reserva (searchDropDate < oPickupDate);
+              // bloqueado desde oPickupDate en adelante (reserva y fechas posteriores).
+              if (searchPickup && searchDropDate && oPickupDate) {
+                if (searchDropDate >= oPickupDate) {
                   overlappingCount++;
                 }
               } else {
@@ -728,9 +731,11 @@ export class AutosCircuitBreakerAdapter {
           const oVid = (o.auto_id || o.vehicle_id || '').toLowerCase();
           const oStatus = (o.status || o.estado || '').toUpperCase();
           if (oVid === cleanId && (oStatus === 'RESERVADO' || oStatus === 'CONFIRMED' || oStatus === 'PENDING' || oStatus === 'ENTREGADO' || oStatus === 'CONFIRMADO_ASISTIDO')) {
+            const rSt = (o.rental_status || o.rentalStatus || '').toUpperCase();
+            if (rSt === 'RETURNED') continue;
             const p = o.pickup_date || o.pickup;
             const d = o.dropoff_date || o.dropoff;
-            if (p && d) occupied.push({ pickup: p, dropoff: d });
+            if (p && d) occupied.push({ pickup: String(p).split('T')[0], dropoff: String(d).split('T')[0] });
           }
         }
         return occupied;
@@ -785,11 +790,13 @@ export class AutosCircuitBreakerAdapter {
             return false;
           }
           const oVid = (o.auto_id || o.vehicle_id || '').toLowerCase().replace(/^auto-/, '');
-          return oVid === cleanId && o.status !== 'CANCELLED';
+          const rSt = (o.rental_status || o.rentalStatus || '').toUpperCase();
+          const st = (o.status || o.estado || '').toUpperCase();
+          return oVid === cleanId && st !== 'CANCELLED' && st !== 'CANCELADA' && st !== 'COMPLETED' && st !== 'COMPLETADA' && rSt !== 'RETURNED';
         })
         .map((o: any) => ({
-          pickup: o.retiro?.fecha || o.pickup_date,
-          dropoff: o.devolucion?.fecha || o.dropoff_date,
+          pickup: String(o.retiro?.fecha || o.pickup_date || '').split('T')[0],
+          dropoff: String(o.devolucion?.fecha || o.dropoff_date || '').split('T')[0],
         }))
         .filter((o: any) => o.pickup && o.dropoff);
     } catch (_) {
@@ -992,7 +999,13 @@ export class AutosCircuitBreakerAdapter {
               existing.rentalStatus = r.rentalStatus;
               existing.rental_status = r.rentalStatus;
               if (r.plate) existing.plate = r.plate;
-              if (isAssisted && existing.status !== 'CANCELLED') {
+              if (r.driverEmail && (!existing.client_email || existing.client_email === 'cliente@booking.com')) {
+                existing.client_email = r.driverEmail;
+              }
+              if (r.rentalStatus === 'RETURNED' && existing.status !== 'CANCELLED') {
+                existing.status = 'CONFIRMADO_ASISTIDO';
+                existing.estado = 'CONFIRMADO_ASISTIDO';
+              } else if (isAssisted && existing.status !== 'CANCELLED') {
                 existing.status = 'CONFIRMADO_ASISTIDO';
                 existing.estado = 'CONFIRMADO_ASISTIDO';
               }
@@ -1338,6 +1351,28 @@ export class AutosCircuitBreakerAdapter {
     // Asegurar que idempotencyKey tenga formato UUID v4
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const safeIdempotencyKey = uuidRegex.test(idempotencyKey) ? idempotencyKey : uuidv4();
+
+    // Regla estricta de disponibilidad por fechas:
+    // Disponible en fechas anteriores (dropoff < oPickup), bloqueado desde oPickup en adelante (reserva y posteriores).
+    if (payload.vehicle_id && payload.dropoff_date) {
+      const reqDropDate = String(payload.dropoff_date).split('T')[0];
+      try {
+        const occupied = await this.getOccupiedDates(payload.vehicle_id);
+        const conflict = occupied.find((occ) => occ.pickup && reqDropDate >= String(occ.pickup).split('T')[0]);
+        if (conflict) {
+          throw new HttpException({
+            type: 'https://api.booking.local/errors/conflict',
+            title: 'Vehículo No Disponible',
+            status: HttpStatus.CONFLICT,
+            detail: `El vehículo ya tiene una reserva activa desde ${conflict.pickup} y no está disponible para esa fecha ni fechas posteriores.`,
+            message: `Vehículo no disponible desde ${conflict.pickup}. Elige fechas anteriores al ${conflict.pickup}.`,
+            code: 'VEHICLE_ALREADY_RESERVED',
+          }, HttpStatus.CONFLICT);
+        }
+      } catch (err) {
+        if (err instanceof HttpException) throw err;
+      }
+    }
 
     const isMateo =
       payload.vehicle_id?.length === 36 ||

@@ -95,12 +95,17 @@ class _AutoDetailScreenState extends State<AutoDetailScreen> {
   }
 
   AutoFechaOcupada? _findConflictingRange() {
+    final pOnly = DateTime(_pickupDate.year, _pickupDate.month, _pickupDate.day);
+    final dOnly = DateTime(_dropoffDate.year, _dropoffDate.month, _dropoffDate.day);
     for (final occ in _auto.fechasOcupadas) {
       final start = DateTime.tryParse(occ.pickup.split('T').first);
-      final end = DateTime.tryParse(occ.dropoff.split('T').first);
-      if (start == null || end == null) continue;
-      final overlaps = !_dropoffDate.isBefore(start) && !_pickupDate.isAfter(end);
-      if (overlaps) return occ;
+      if (start == null) continue;
+      final sOnly = DateTime(start.year, start.month, start.day);
+      // Disponible solo para fechas estrictamente anteriores al inicio de la reserva (dOnly < sOnly).
+      // Si pickup o dropoff cae en la fecha de reserva o posterior (>= start), hay conflicto.
+      if (!dOnly.isBefore(sOnly) || !pOnly.isBefore(sOnly)) {
+        return occ;
+      }
     }
     return null;
   }
@@ -459,7 +464,7 @@ class _AutoDetailScreenState extends State<AutoDetailScreen> {
                                     fechaServicio: _pickupDate,
                                   );
 
-                                  BookingServices.agregarReservaDirecta(nuevaReserva);
+                                  await BookingServices.agregarReservaDirecta(nuevaReserva);
 
                                   if (!ctx.mounted) return;
                                   Navigator.pop(ctx);

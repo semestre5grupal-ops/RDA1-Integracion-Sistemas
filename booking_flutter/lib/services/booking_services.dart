@@ -736,31 +736,29 @@ class BookingServices {
     return lista;
   }
 
-  static Future<List<Reserva>> getMisReservas({String? token, String? email}) async {
+  static Future<List<Reserva>> getMisReservas({String? token, String? email, String? cedula}) async {
     await _asegurarStorageCargado();
 
     final cleanEmail = (email ?? '').trim().toLowerCase();
+    final cleanCedula = (cedula ?? '').trim();
     final Map<String, Reserva> apiItems = {};
 
-    // Reservas que este teléfono sabe que son del usuario (las guardó al reservar).
-    // Autos y atracciones del servidor NO vienen filtradas por usuario: /autos/orders
-    // devuelve las de todos los clientes aunque se pase ?email=, y antes, si el filtro
-    // daba vacío, la app pedía la lista completa SIN filtro y la mostraba como propia.
-    // Eso mostraba reservas de otras personas y hacía que Mis reservas tardara mucho
-    // (cientos de reservas y una consulta de estado por cada una).
+    // Reservas que este teléfono sabe que son del usuario (las guardó al reservar)
+    // o que coinciden con su correo / cédula-licencia de sesión.
     final clavesPropias = <String>{
       for (final r in _reservasEnMemoria) ...[r.id, if (r.pnr != null && r.pnr!.isNotEmpty) r.pnr!],
     };
     bool esPropia(Map item) {
-      final correo = '${item['email'] ?? item['customer_email'] ?? item['cliente_email'] ?? (item['customer'] is Map ? item['customer']['email'] : '') ?? ''}'.trim().toLowerCase();
+      final correo = '${item['email'] ?? item['customer_email'] ?? item['cliente_email'] ?? (item['customer'] is Map ? item['customer']['email'] : '') ?? (item['driver'] is Map ? item['driver']['email'] : '') ?? (item['conductor'] is Map ? item['conductor']['email'] : '') ?? ''}'.trim().toLowerCase();
       if (cleanEmail.isNotEmpty && correo == cleanEmail) return true;
+      final doc = '${item['document_id'] ?? item['documentId'] ?? item['licencia'] ?? (item['conductor'] is Map ? (item['conductor']['licencia'] ?? item['conductor']['documento']) : '') ?? (item['driver'] is Map ? (item['driver']['license_number'] ?? item['driver']['licencia']) : '') ?? (item['customer'] is Map ? item['customer']['document_id'] : '') ?? ''}'.trim();
+      if (cleanCedula.isNotEmpty && doc == cleanCedula) return true;
       for (final k in ['id', 'pnr', 'codigo_reserva', 'order_id', 'orderId', 'reservation_id', 'booking_code', 'codigo']) {
         final v = item[k]?.toString();
         if (v != null && v.isNotEmpty && clavesPropias.contains(v)) return true;
       }
       return false;
     }
-    final tieneAutosLocales = _reservasEnMemoria.any((r) => r.vertical.toLowerCase().contains('auto'));
 
     void mergeList(List<dynamic> rawList, String vertical, {bool soloPropias = false}) {
       for (final item in rawList) {
@@ -818,10 +816,9 @@ class BookingServices {
         } catch (_) {}
       }(),
 
-      // 3. Autos: el servidor tarda 10-18 s y no separa por usuario, así que solo se
-      // consulta si este teléfono tiene autos reservados, y solo para actualizar su estado.
+      // 3. Autos: consultar siempre /autos/orders (filtrando por email/cédula/locales propios)
+      // para recuperar reservas incluso tras reinstalar el APK o hechas desde la web.
       () async {
-        if (!tieneAutosLocales) return;
         try {
           final params = cleanEmail.isNotEmpty ? {'email': cleanEmail} : null;
           final res = await ApiClient.get('/autos/orders', queryParams: params, token: token, timeout: const Duration(seconds: 25));

@@ -69,6 +69,7 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
       final list = await BookingServices.getMisReservas(
         token: auth.token,
         email: auth.user?.email,
+        cedula: auth.user?.cedula,
       );
       if (!mounted) return;
 
@@ -159,6 +160,7 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
       list = await BookingServices.getMisReservas(
         token: auth.token,
         email: auth.user?.email,
+        cedula: auth.user?.cedula,
       );
     } catch (_) {
       if (mounted) {

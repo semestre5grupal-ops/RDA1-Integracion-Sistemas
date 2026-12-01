@@ -283,14 +283,16 @@ export class AutosService implements OnModuleInit {
         return false;
       }
       if (car.estado === EstadoVehiculo.RESERVADO) {
-        // Si hay fechas de búsqueda, verificar si las fechas colisionan con reservas existentes
+        // Disponible solo antes del inicio de la reserva; bloqueado desde pickup_date en adelante (reserva y posteriores)
         if (dto.pickup_date && dto.dropoff_date) {
+          const searchDrop = String(dto.dropoff_date).split('T')[0];
           const hasCollision = Array.from(this.memoryOrders.values()).some((ord: any) => {
-            if (ord.auto_id !== car.id || ord.status === 'CANCELLED') return false;
+            if (ord.auto_id !== car.id || ord.status === 'CANCELLED' || ord.estado === 'CANCELADA') return false;
+            const rSt = (ord.rental_status || ord.rentalStatus || '').toUpperCase();
+            if (rSt === 'RETURNED' || ord.status === 'COMPLETADA' || ord.estado === 'COMPLETADA') return false;
             const oPickup = ord.pickup_date || ord.fecha_inicio;
-            const oDropoff = ord.dropoff_date || ord.fecha_fin;
-            if (oPickup && oDropoff) {
-              return dto.pickup_date! <= oDropoff && dto.dropoff_date! >= oPickup;
+            if (oPickup) {
+              return searchDrop >= String(oPickup).split('T')[0];
             }
             return true;
           });
@@ -754,6 +756,23 @@ export class AutosService implements OnModuleInit {
           idempotencyKey,
           extOrderId,
           pnr,
+        ],
+      );
+      await this.orderRepo.query(
+        `INSERT INTO schema_auditoria.auditoria_transaccional
+         (modulo, accion, registro_id, detalles_json)
+         VALUES ($1, $2, $3, $4)`,
+        [
+          'AUTOS_ORDENES_META',
+          'CREAR_ORDEN',
+          pnr,
+          JSON.stringify({
+            pnr,
+            email: driverEmail,
+            pickup_date: pickupDateStr || pickupDate.toISOString().split('T')[0],
+            dropoff_date: dropoffDateStr || dropoffDate.toISOString().split('T')[0],
+            vehiculo: orderResponse.vehiculo,
+          }),
         ],
       );
       this.logger.log(`[AutosService] Reserva de auto ${pnr} persistida en schema_autos.autos_reservas`);
@@ -1615,17 +1634,23 @@ export class AutosService implements OnModuleInit {
       }
     } catch (_) {}
 
-    // 1. Obtener auditoría de check-ins presenciales para enriquecer estados en tiempo real
+    // 1. Obtener auditoría de check-ins presenciales y metadatos de email/fechas para enriquecer en tiempo real
     const checkinMap = new Map<string, any>();
+    const orderMetaMap = new Map<string, any>();
     try {
       const audits = await this.orderRepo.query(
-        `SELECT registro_id, detalles_json FROM schema_auditoria.auditoria_transaccional WHERE modulo = 'RESERVAS_CHECKIN'`
+        `SELECT modulo, registro_id, detalles_json FROM schema_auditoria.auditoria_transaccional WHERE modulo IN ('RESERVAS_CHECKIN', 'AUTOS_ORDENES_META')`
       );
       if (Array.isArray(audits)) {
         for (const a of audits) {
           const id = (a.registro_id || '').toUpperCase();
           const det = a.detalles_json || {};
           const pnr = (det.pnr || det.external_order_id || det.order_id || id || '').toUpperCase();
+          if (a.modulo === 'AUTOS_ORDENES_META') {
+            if (pnr) orderMetaMap.set(pnr, det);
+            if (id) orderMetaMap.set(id, det);
+            continue;
+          }
           if (pnr) {
             checkinMap.set(pnr, det);
             checkinMap.set(pnr.replace(/^MDU-/, ''), det);
@@ -1653,6 +1678,7 @@ export class AutosService implements OnModuleInit {
                                 this.circuitBreakerAdapter.isOrderCancelled(d.id) ||
                                 d.estado === 'CANCELADA' || d.estado === 'CANCELLED';
             const chk = checkinMap.get(kUp) || checkinMap.get(kClean) || checkinMap.get(idUp) || checkinMap.get(idClean);
+            const meta = orderMetaMap.get(kUp) || orderMetaMap.get(idUp) || this.memoryOrders.get(k) || this.memoryOrders.get(d.id);
             const isAssisted = !isCancelled && (d.status === 'CONFIRMADO_ASISTIDO' || d.estado === 'CONFIRMADO_ASISTIDO' || !!d.checkinAt || (d as any).checkinStatus === 'COMPLETED' || (d as any).checkinStatus === 'CHECKIN_COMPLETED' || !!chk);
             const isReturned = d.estado === 'COMPLETADA' || (d as any).rentalStatus === 'RETURNED' || (d as any).rental_status === 'RETURNED';
             const rentalStatus = isCancelled ? 'CANCELLED' : (isReturned ? 'RETURNED' : (isAssisted ? 'PICKED_UP' : 'NOT_STARTED'));
@@ -1662,9 +1688,12 @@ export class AutosService implements OnModuleInit {
             const vId = String(d.autoId || '').trim();
             const vInfo = vehicleInfoMap.get(vId) || vehicleInfoMap.get(vId.toLowerCase());
             const isMateo = vId.length === 36 || (k && k.toUpperCase().startsWith('MDU-'));
-            const brand = vInfo?.marca || (isMateo ? 'Maneja de Una' : (vId === 'auto-047' ? 'Prueba2AutoSpot' : 'Vehículo'));
-            const model = vInfo?.modelo || (isMateo ? 'Flota Ejecutiva' : (vId === 'auto-047' ? 'Prueba2AutoSpot' : 'Económico'));
+            const brand = meta?.vehiculo?.marca || vInfo?.marca || (isMateo ? 'Maneja de Una' : (vId === 'auto-047' ? 'Prueba2AutoSpot' : 'Vehículo'));
+            const model = meta?.vehiculo?.modelo || vInfo?.modelo || (isMateo ? 'Flota Ejecutiva' : (vId === 'auto-047' ? 'Prueba2AutoSpot' : 'Económico'));
             const plateVal = chk?.placa || (d as any).placa || null;
+            const pickupStr = meta?.pickup_date || (d.fechaRecogida ? new Date(d.fechaRecogida).toISOString().split('T')[0] : undefined);
+            const dropoffStr = meta?.dropoff_date || (d.fechaDevolucion ? new Date(d.fechaDevolucion).toISOString().split('T')[0] : undefined);
+            const realEmail = (meta?.email && meta.email !== 'cliente@booking.com') ? meta.email : (d.driver?.email || 'cliente@booking.com');
             unique.set(k, {
               order_id: k,
               pnr: k,
@@ -1681,15 +1710,26 @@ export class AutosService implements OnModuleInit {
               placa: plateVal,
               plate: plateVal,
               checkin: chk || (isAssisted ? { status: 'COMPLETED', estado: 'CONFIRMADO_ASISTIDO', placa: plateVal } : null),
-              email: d.driver?.email || 'cliente@booking.com',
-              conductor: d.driver,
+              email: realEmail,
+              conductor: {
+                ...(d.driver || {}),
+                nombre: d.nombreConductor || d.driver?.nombre || 'Conductor Verificado',
+                email: realEmail,
+                licencia: d.licenciaConducir || d.driver?.licencia || '',
+              },
               vehiculo: {
                 marca: brand,
                 modelo: model,
-                categoria: vInfo?.categoria || 'Económico',
-                foto_url: vInfo?.foto_url || null,
+                categoria: meta?.vehiculo?.categoria || vInfo?.categoria || 'Económico',
+                foto_url: meta?.vehiculo?.foto_url || vInfo?.foto_url || null,
               },
               dias_renta: d.diasRenta || 3,
+              pickup_date: pickupStr,
+              dropoff_date: dropoffStr,
+              fecha_inicio: pickupStr,
+              fecha_fin: dropoffStr,
+              date: pickupStr,
+              fecha: pickupStr,
               total_price: d.totalPrice,
               createdAt: (d as any).createdAt,
             });
@@ -1786,6 +1826,25 @@ export class AutosService implements OnModuleInit {
           }
           if (ext.plate || ext.placa) {
             existing.placa = ext.plate || ext.placa;
+          }
+          const extEmail = (ext.client_email || ext.driver?.email || ext.conductor?.email || '').trim();
+          if (extEmail && extEmail !== 'cliente@booking.com' && extEmail !== 'unknown' &&
+              (!existing.email || existing.email === 'cliente@booking.com' || existing.email === 'conductor@booking.local')) {
+            existing.email = extEmail;
+            if (existing.conductor) existing.conductor.email = extEmail;
+            if (existing.driver) existing.driver.email = extEmail;
+          }
+          const extPickup = ext.pickup_date || ext.retiro?.fecha || ext.pickup || ext.fecha_inicio || ext.fecha_recogida;
+          const extDropoff = ext.dropoff_date || ext.devolucion?.fecha || ext.dropoff || ext.fecha_fin || ext.fecha_devolucion;
+          if (extPickup && !existing.pickup_date) {
+            existing.pickup_date = extPickup;
+            existing.fecha_inicio = extPickup;
+            existing.date = extPickup;
+            existing.fecha = extPickup;
+          }
+          if (extDropoff && !existing.dropoff_date) {
+            existing.dropoff_date = extDropoff;
+            existing.fecha_fin = extDropoff;
           }
           if (!existing.vehiculo || !existing.vehiculo.marca || existing.vehiculo.marca === 'Vehículo' || existing.vehiculo.marca === 'Toyota') {
             existing.vehiculo = {
