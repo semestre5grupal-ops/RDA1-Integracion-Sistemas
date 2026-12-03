@@ -1,0 +1,49 @@
+{
+  "rabbit_version": "3.13.0",
+  "vhosts": [
+    { "name": "/" }
+  ],
+  "users": [
+    {
+      "name": "svc_esb_publisher",
+      "password_hash": "REPLACE_WITH_RABBITMQ_SHA256_HASH_IN_PROD",
+      "hashing_algorithm": "rabbit_password_hashing_sha256",
+      "tags": []
+    },
+    {
+      "name": "svc_payments_consumer",
+      "password_hash": "REPLACE_WITH_RABBITMQ_SHA256_HASH_IN_PROD",
+      "hashing_algorithm": "rabbit_password_hashing_sha256",
+      "tags": []
+    },
+    {
+      "name": "svc_audit_consumer",
+      "password_hash": "REPLACE_WITH_RABBITMQ_SHA256_HASH_IN_PROD",
+      "hashing_algorithm": "rabbit_password_hashing_sha256",
+      "tags": []
+    }
+  ],
+  "permissions": [
+    {
+      "user": "svc_esb_publisher",
+      "vhost": "/",
+      "configure": "^$",
+      "write": "^booking\\.events$",
+      "read": "^$"
+    },
+    {
+      "user": "svc_payments_consumer",
+      "vhost": "/",
+      "configure": "^$",
+      "write": "^booking\\.events$",
+      "read": "^(q\\.ordenes\\.confirmadas|q\\.sagas\\.compensacion)$"
+    },
+    {
+      "user": "svc_audit_consumer",
+      "vhost": "/",
+      "configure": "^$",
+      "write": "^$",
+      "read": "^(q\\.dead_letter|q\\.sagas\\.compensacion|q\\.pagos\\.procesados)$"
+    }
+  ]
+}

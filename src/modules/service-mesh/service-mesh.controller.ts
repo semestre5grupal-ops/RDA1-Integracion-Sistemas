@@ -1,8 +1,15 @@
-import { Controller, Get, Param, Post } from '@nestjs/common';
-import { ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ServiceMeshService } from './service-mesh.service';
+import { SupabaseAuthGuard } from '../../core/guards/supabase-auth.guard';
+import { RolesGuard } from '../../core/guards/roles.guard';
+import { Roles } from '../../core/decorators/roles.decorator';
+import { Rol } from '../../core/auth/roles.enum';
 
 @ApiTags('Service Mesh & Gateway (Semana 08)')
+@ApiBearerAuth()
+@UseGuards(SupabaseAuthGuard, RolesGuard)
+@Roles(Rol.ADMIN, Rol.MANTENIMIENTO)
 @Controller('admin/mesh')
 export class ServiceMeshController {
   constructor(private readonly meshService: ServiceMeshService) {}
@@ -56,10 +63,14 @@ export class ServiceMeshController {
     description: 'Devuelve la configuración declarativa kong.yml DB-less con plugins de seguridad.',
   })
   getKongManifest() {
+    const raw = this.meshService.getDeclarativoKong();
+    const sanitized = typeof raw === 'string'
+      ? raw.replace(/(key:\s*)([^\s\r\n]+)/gi, '$1[REDACTED]')
+      : raw;
     return {
       archivo: 'deploy/kong.yml',
       formato: 'YAML / Kong DB-less 3.0',
-      contenido: this.meshService.getDeclarativoKong(),
+      contenido: sanitized,
     };
   }
 }

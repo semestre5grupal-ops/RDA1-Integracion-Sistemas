@@ -4,6 +4,8 @@ import 'package:http/http.dart' as http;
 import '../services/sesion_storage.dart';
 
 class AuthUser {
+  /// UUID inmutable del usuario en Supabase (`sub` del JWT), requerido para control BOLA/IDOR.
+  final String id;
   final String nombre;
   final String apellido;
   final String email;
@@ -16,6 +18,7 @@ class AuthUser {
   final String rolApp;
 
   AuthUser({
+    this.id = '',
     required this.nombre,
     required this.apellido,
     required this.email,
@@ -38,6 +41,7 @@ class AuthUser {
   String get nombreCompleto => displayName;
 
   Map<String, dynamic> toJson() => {
+        'id': id,
         'nombre': nombre,
         'apellido': apellido,
         'email': email,
@@ -48,6 +52,7 @@ class AuthUser {
       };
 
   factory AuthUser.fromJson(Map<String, dynamic> json) => AuthUser(
+        id: json['id']?.toString() ?? '',
         nombre: json['nombre']?.toString() ?? '',
         apellido: json['apellido']?.toString() ?? '',
         email: json['email']?.toString() ?? '',
@@ -222,6 +227,7 @@ class AuthProvider extends ChangeNotifier {
     final email = (userObj['email']?.toString() ?? emailRespaldo).trim().toLowerCase();
     final appMeta = userObj['app_metadata'] is Map ? Map<String, dynamic>.from(userObj['app_metadata']) : <String, dynamic>{};
     return AuthUser(
+      id: userObj['id']?.toString() ?? '',
       rolApp: appMeta['role']?.toString() ?? '',
       nombre: meta['nombre']?.toString() ?? email.split('@').first,
       apellido: meta['apellido']?.toString() ?? '',
@@ -482,6 +488,23 @@ class AuthProvider extends ChangeNotifier {
     _expiresAt = null;
     _user = null;
     await _borrarSesionGuardada();
+  }
+
+  /// Intenta renovar el access token usando el refresh token almacenado en Keystore/Keychain.
+  /// Devuelve el nuevo token si tuvo éxito, o `null` si la sesión ya no puede renovarse.
+  Future<String?> renovarTokenSiAplica() async {
+    final ok = await _renovarSesion();
+    if (ok) {
+      notifyListeners();
+      return _token;
+    }
+    return null;
+  }
+
+  /// Purga determinista de la sesión local ante HTTP 401 irrecuperable (Zero Trust Norte-Sur).
+  Future<void> purgarSesionPorExpiracion() async {
+    await _cerrarLocal();
+    notifyListeners();
   }
 
   // --- CERRAR SESIÓN (supabase.auth.signOut) ---

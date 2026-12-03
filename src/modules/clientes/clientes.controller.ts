@@ -1,8 +1,12 @@
-import { Controller, Post, Get, Body, Param, Query, Headers, Req, HttpCode, HttpStatus, UnauthorizedException, ForbiddenException } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiHeader, ApiParam } from '@nestjs/swagger';
+import { Controller, Post, Get, Body, Param, Query, Headers, Req, HttpCode, HttpStatus, UnauthorizedException, ForbiddenException, Optional, UseGuards } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiHeader, ApiParam, ApiBearerAuth } from '@nestjs/swagger';
 import { CustomerMergeService } from './customer-merge.service';
 import { MergeClientesDto, ValidarIdentificacionDto } from './dto/merge-clientes.dto';
 import { DataSource } from 'typeorm';
+import { SesionSupabaseService, tokenBearer } from '../../core/auth/sesion-supabase.service';
+import { esAdministrador } from '../../core/auth/administradores';
+import { normalizarRol, Rol } from '../../core/auth/roles.enum';
+import { SupabaseAuthGuard } from '../../core/guards/supabase-auth.guard';
 
 @ApiTags('Service Merge & Customer Identity (Capa 3)')
 @Controller('clientes')
@@ -10,6 +14,7 @@ export class ClientesController {
   constructor(
     private readonly customerMergeService: CustomerMergeService,
     private readonly dataSource: DataSource,
+    @Optional() private readonly sesionSupabase?: SesionSupabaseService,
   ) {}
 
   @Post('validar-identificacion')
@@ -41,8 +46,8 @@ export class ClientesController {
   @Post('merge')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Fusión atómica de cuentas de clientes con reasignación de reservas, facturas y auditoría (RDA2 Semana 08)' })
-  @ApiHeader({ name: 'authorization', required: false, description: 'Bearer JWT de Supabase con rol ADMIN o MANTENIMIENTO' })
-  @ApiHeader({ name: 'x-admin-key', required: false, description: 'Clave de administración perimetral' })
+  @ApiBearerAuth()
+  @ApiHeader({ name: 'authorization', required: false, description: 'Bearer JWT verificado de Supabase (ADMIN/MANTENIMIENTO)' })
   @ApiHeader({ name: 'x-api-key', required: false, description: 'API-Key de socio para integración M2M con alcance restringido' })
   @ApiResponse({ status: 200, description: 'Fusión completada exitosamente o reporte de simulación dry_run' })
   @ApiResponse({ status: 400, description: 'Parámetros inválidos o clientes incompatibles' })
@@ -51,48 +56,29 @@ export class ClientesController {
   async fusionarClientes(
     @Body() dto: MergeClientesDto,
     @Headers('authorization') authHeader?: string,
-    @Headers('x-admin-key') adminKey?: string,
     @Headers('x-api-key') apiKey?: string,
-    @Headers('x-internal-service-key') internalKey?: string,
   ) {
     let esAdmin = false;
     let socioCodigoNodo: string | undefined;
     let userId = 'SISTEMA';
+    let autenticado = false;
 
-    // 1. Validación de clave perimetral de administración
-    if (adminKey === 'admin-secret' || adminKey === 'Admin123!' || internalKey === 'internal-service-secret') {
-      esAdmin = true;
-      userId = 'ADMIN_PERIMETRAL';
+    // 1. Validación criptográfica real de JWT de Supabase (NUNCA decodificar Base64 sin verificar firma)
+    const token = tokenBearer(authHeader);
+    if (token && this.sesionSupabase) {
+      const usuario = await this.sesionSupabase.obtenerUsuario(token);
+      if (!usuario) {
+        throw new UnauthorizedException('Token Bearer inválido o expirado.');
+      }
+      autenticado = true;
+      userId = usuario.id || usuario.email || 'USUARIO';
+      const rolApp = normalizarRol(usuario.app_metadata?.role);
+      if (esAdministrador(usuario) || rolApp === Rol.ADMIN || rolApp === Rol.MANTENIMIENTO) {
+        esAdmin = true;
+      }
     }
 
-    // 2. Validación de JWT de Supabase
-    if (!esAdmin && authHeader && authHeader.startsWith('Bearer ')) {
-      // Si tiene token, verificar si pertenece a un admin reconocido en BD
-      try {
-        const token = authHeader.replace('Bearer ', '').trim();
-        const base64Url = token.split('.')[1];
-        if (base64Url) {
-          const jsonPayload = Buffer.from(base64Url, 'base64').toString('utf8');
-          const decoded = JSON.parse(jsonPayload);
-          const email = decoded.email;
-          userId = decoded.sub || decoded.id || email;
-
-          // Verificar si el usuario tiene rol ADMIN o MANTENIMIENTO en BD
-          const adminRows = await this.dataSource.query(
-            `SELECT rol FROM schema_clientes.clientes WHERE email = $1 OR id::text = $2 LIMIT 1`,
-            [email, userId],
-          );
-          if (adminRows && adminRows.length > 0) {
-            const rol = (adminRows[0].rol || '').toUpperCase();
-            if (rol === 'ADMIN' || rol === 'MANTENIMIENTO') {
-              esAdmin = true;
-            }
-          }
-        }
-      } catch (_) {}
-    }
-
-    // 3. Validación de API-Key de Socio (Integración M2M)
+    // 2. Validación de API-Key de Socio (Integración M2M)
     if (!esAdmin && apiKey) {
       try {
         const socioRows = await this.dataSource.query(
@@ -100,16 +86,23 @@ export class ClientesController {
           [apiKey],
         );
         if (socioRows && socioRows.length > 0) {
+          autenticado = true;
           socioCodigoNodo = socioRows[0].codigo_nodo;
           userId = `SOCIO_${socioCodigoNodo}`;
         }
       } catch (_) {}
     }
 
-    // Si no es admin y tampoco es un socio reconocido, denegar acceso
+    if (!autenticado) {
+      throw new UnauthorizedException(
+        'Autenticación requerida: proporcione un Bearer JWT válido o una API-Key de socio registrada.',
+      );
+    }
+
+    // Si está autenticado pero no es ADMIN/MANTENIMIENTO ni socio autorizado, 403 Forbidden
     if (!esAdmin && !socioCodigoNodo) {
       throw new ForbiddenException(
-        'Acceso restringido: Se requiere autenticación como Administrador (JWT/x-admin-key) o API-Key de socio autorizada para ejecutar el Service Merge.',
+        'Acceso restringido: Se requiere rol ADMIN/MANTENIMIENTO o API-Key de socio autorizada para ejecutar el Service Merge.',
       );
     }
 
@@ -121,9 +114,19 @@ export class ClientesController {
   }
 
   @Get(':clienteId/mapeos')
+  @UseGuards(SupabaseAuthGuard)
+  @ApiBearerAuth()
   @ApiOperation({ summary: 'Consultar identidades y alias mapeados en los diferentes nodos socios' })
   @ApiParam({ name: 'clienteId', description: 'ID canónico del cliente en Booking' })
-  async getMapeosPorCliente(@Param('clienteId') clienteId: string) {
+  async getMapeosPorCliente(@Param('clienteId') clienteId: string, @Req() req: any) {
+    const user = req?.user;
+    const isAdminOrMaint =
+      esAdministrador(user) ||
+      normalizarRol(user?.app_metadata?.role) === Rol.ADMIN ||
+      normalizarRol(user?.app_metadata?.role) === Rol.MANTENIMIENTO;
+    if (!isAdminOrMaint && user?.id !== clienteId && (user?.email || '').toLowerCase() !== clienteId.toLowerCase()) {
+      throw new ForbiddenException('Acceso denegado (BOLA): solo puede consultar sus propios mapeos de identidad.');
+    }
     return this.customerMergeService.getMapeosPorCliente(clienteId);
   }
 }

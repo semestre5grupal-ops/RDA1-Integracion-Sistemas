@@ -24,7 +24,9 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
 import { TraceContextMiddleware } from './core/tracing/trace-context.middleware';
 import { IpAccessControlMiddleware } from './core/security/ip-access-control.middleware';
 import { EdgeRateLimitMiddleware } from './core/security/edge-rate-limit.middleware';
+import { SecurityAuditMiddleware } from './core/security/security-audit.middleware';
 import { SecurityModule } from './core/security/security.module';
+import { OAuth2Module } from './core/oauth2/oauth2.module';
 import { ContractsModule } from './modules/contracts/contracts.module';
 import { ReservasModule } from './modules/reservas/reservas.module';
 import { ClientesModule } from './modules/clientes/clientes.module';
@@ -70,6 +72,7 @@ import { ServiceMeshModule } from './modules/service-mesh/service-mesh.module';
     // =========================================================================
     CoreModule,
     SecurityModule,
+    OAuth2Module,
     
     // =========================================================================
     // Módulos de Integración (Tus endpoints BFF)
@@ -128,7 +131,12 @@ import { ServiceMeshModule } from './modules/service-mesh/service-mesh.module';
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
     consumer
-      .apply(IpAccessControlMiddleware, EdgeRateLimitMiddleware, TraceContextMiddleware)
+      .apply(
+        IpAccessControlMiddleware,
+        EdgeRateLimitMiddleware,
+        TraceContextMiddleware,
+        SecurityAuditMiddleware,
+      )
       .forRoutes({ path: '*', method: RequestMethod.ALL });
   }
 }

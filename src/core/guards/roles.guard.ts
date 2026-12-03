@@ -41,13 +41,18 @@ export class RolesGuard implements CanActivate {
       return true;
     }
 
-    // Extraer rol del usuario desde app_metadata o fallback
-    const userRoleRaw =
-      user.app_metadata?.role ||
-      user.role ||
-      user.user_metadata?.role;
+    // Extraer rol del usuario EXCLUSIVAMENTE desde app_metadata (firmado por backend).
+    // NUNCA leer user_metadata?.role: el usuario puede modificarlo con supabase.auth.updateUser().
+    const appRole = user.app_metadata?.role;
+    const rawRole = appRole || (user.role === 'authenticated' ? Rol.CLIENTE : user.role);
+    const userRole = normalizarRol(rawRole);
 
-    const userRole = normalizarRol(userRoleRaw);
+    const knownRoles: string[] = [Rol.CLIENTE, Rol.ADMIN, Rol.MANTENIMIENTO];
+    if (!userRole || !knownRoles.includes(userRole)) {
+      throw new ForbiddenException(
+        `Acceso restringido (403 Forbidden): Rol no reconocido o revocado (${userRole || 'NINGUNO'}).`,
+      );
+    }
 
     const hasPermission = requiredRoles.some((requiredRole) => {
       const normalizedReq = normalizarRol(requiredRole);
@@ -56,7 +61,7 @@ export class RolesGuard implements CanActivate {
 
     if (!hasPermission) {
       throw new ForbiddenException(
-        `Acceso restringido (403 Forbidden): Esta operación exige uno de los roles [${requiredRoles.join(', ')}]. Rol actual del usuario: ${userRole || 'NINGUNO'}.`,
+        `Acceso restringido (403 Forbidden): Esta operación exige uno de los roles [${requiredRoles.join(', ')}]. Rol actual del usuario: ${userRole}.`,
       );
     }
 

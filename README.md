@@ -1046,3 +1046,14 @@ Cada guía contiene:
 - Implementación de reglas de negocio en móvil (cooldown de 2h en autos, ventanas de cancelación 24h/48h, aforos en atracciones).
 - Comandos exactos para probar y compilar el APK Android.
 - Un prompt listo para copiar y pegar directamente en el agente de IA del compañero (*Cascade, Cursor, Copilot, ChatGPT, etc.*).
+
+
+---
+
+## 11. Seguridad Zero Trust y OAuth 2.0 (RDA3 — Semana 11)
+
+- **Servidor OAuth 2.0 M2M Interno (`src/core/oauth2/`):** Endpoint `POST /api/v1/oauth2/token` (`grant_type=client_credentials`), `@RequireScopes()`, `ClientCredentialsGuard`, expiración corta (5–15 min) y rotación de claves sin downtime (`OAUTH2_JWT_PREVIOUS_SECRET`).
+- **RBAC + Mitigación BOLA/IDOR (`src/core/guards/`):** `RolesGuard` lee exclusivamente `app_metadata.role` (bloqueando escalación vía `user_metadata`), y `ResourceOwnershipGuard` / `assertResourceOwnership` protegen `/esb/aggregate/mis-reservas/:cliente` y `/esb/aggregate/facturas/:facturaId`.
+- **Cliente Móvil Flutter (`booking_flutter/`):** Almacenamiento cifrado `SecureSesionStorage` (`flutter_secure_storage`), interceptor centralizado HTTP 401 con reintento único de `refresh_token` y purga determinista de sesión, más renderizado de Vouchers QR firmados con HMAC-SHA256.
+- **Hardening de Brokers y Auditoría Inmutable:** Credenciales dedicadas sin `guest/guest` en RabbitMQ (`deploy/rabbitmq-definitions.json`), soporte TLS/SASL en Kafka, y auditoría append-only en `logs/security/audit-YYYY-MM-DD.jsonl` correlacionada con `correlation_id` y `trace_id` de OpenTelemetry.
+- **Documentación completa:** Ver [`RDA3/Indicaciones/PLAN_IMPLEMENTACION_SEGURIDAD_RDA3.md`](RDA3/Indicaciones/PLAN_IMPLEMENTACION_SEGURIDAD_RDA3.md).

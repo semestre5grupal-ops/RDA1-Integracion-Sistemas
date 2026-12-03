@@ -41,10 +41,10 @@ services:
     restart: unless-stopped
     ports:
       - '5672:5672'      # Protocolo AMQP 0-9-1
-      - '15672:15672'    # Consola Web (usuario: guest, clave: guest)
+      - '15672:15672'    # Consola Web (credenciales dedicadas, nunca guest/guest en producción)
     environment:
-      RABBITMQ_DEFAULT_USER: guest
-      RABBITMQ_DEFAULT_PASS: guest
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-booking_esb}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-booking_esb_dev_only}
     volumes:
       - rabbitmq_demo_data:/var/lib/rabbitmq
     healthcheck:
@@ -134,7 +134,7 @@ services:
       - GRPC_PORT=50051
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/booking_db?schema=public
       - EVENT_BUS_MODE=dual
-      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672
+      - RABBITMQ_URL=amqp://${RABBITMQ_USER:-booking_esb}:${RABBITMQ_PASS:-booking_esb_dev_only}@rabbitmq:5672
       - KAFKA_BROKERS=kafka:9092
       - TELEMETRY_SINK=log
       - SAGA_STORE=memory

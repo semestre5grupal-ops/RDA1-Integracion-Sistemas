@@ -14,6 +14,6 @@
      * *Error Budget:* $1\%$ de margen de fallo (100 fallos tolerados por cada 10,000 transacciones).
      * *Política de Feature Freeze:* Si se gasta $> 80\%$ del presupuesto de error, se congelan despliegues para estabilizar conectores.
 
-3. **Plan Maestro de Implementación:**
-   - La guía técnica paso a paso con código, configuración de Docker Compose, convenciones semánticas y dashboards se encuentra formalizada en:
-     👉 [`RDA3/Indicaciones/PLAN_IMPLEMENTACION_OBSERVABILIDAD_RDA3.md`](file:///RDA3/Indicaciones/PLAN_IMPLEMENTACION_OBSERVABILIDAD_RDA3.md)
+3. **Planes Maestros de Implementación (RDA3):**
+   - **Observabilidad y SRE (Semana 10):** 👉 [`RDA3/Indicaciones/PLAN_IMPLEMENTACION_OBSERVABILIDAD_RDA3.md`](file:///RDA3/Indicaciones/PLAN_IMPLEMENTACION_OBSERVABILIDAD_RDA3.md)
+   - **Seguridad Zero Trust y OAuth 2.0 (Semana 11):** 👉 [`RDA3/Indicaciones/PLAN_IMPLEMENTACION_SEGURIDAD_RDA3.md`](file:///RDA3/Indicaciones/PLAN_IMPLEMENTACION_SEGURIDAD_RDA3.md)

@@ -48,9 +48,23 @@ export class KafkaEventBusService implements OnModuleInit, OnModuleDestroy {
 
     try {
       this.logger.log(`[Apache Kafka] Inicializando cliente con brokers: ${brokers.join(', ')}`);
+      const sslEnabled = process.env.KAFKA_SSL_ENABLED === 'true';
+      const saslUser = process.env.KAFKA_SASL_USERNAME?.trim();
+      const saslPass = process.env.KAFKA_SASL_PASSWORD?.trim();
+      const saslMechanism = (process.env.KAFKA_SASL_MECHANISM || 'scram-sha-256').toLowerCase();
+      const saslConfig = saslUser && saslPass
+        ? ({
+            mechanism: saslMechanism as 'plain' | 'scram-sha-256' | 'scram-sha-512',
+            username: saslUser,
+            password: saslPass,
+          } as any)
+        : undefined;
+
       this.kafka = new Kafka({
         clientId: 'booking-prototipo-aggregator',
         brokers,
+        ssl: sslEnabled,
+        ...(saslConfig ? { sasl: saslConfig } : {}),
         connectionTimeout: 1000,
         retry: { retries: 0 },
         logLevel: logLevel.NOTHING,
