@@ -13,7 +13,12 @@ class ApiConfig {
   /// - Por defecto apunta al backend en la nube (Azure) para disponer de los catálogos en vivo sin requerir levantar el servidor localmente.
   static String get baseUrl {
     const envUrl = String.fromEnvironment('API_URL');
-    if (envUrl.isNotEmpty) return envUrl;
+    if (envUrl.isNotEmpty) {
+      if (kReleaseMode && envUrl.startsWith('http://') && !envUrl.contains('localhost') && !envUrl.contains('10.0.2.2')) {
+        throw StateError('Seguridad TLS: API_URL en producción debe usar HTTPS.');
+      }
+      return envUrl;
+    }
 
     const useLocal = bool.fromEnvironment('USE_LOCAL', defaultValue: false);
     if (useLocal) {

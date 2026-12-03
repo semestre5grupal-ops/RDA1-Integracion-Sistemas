@@ -1,13 +1,62 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import '../../models/reserva.dart';
+import '../../services/api_client.dart';
 import '../../theme/booking_colors.dart';
 
-class VoucherQrScreen extends StatelessWidget {
+class VoucherQrScreen extends StatefulWidget {
   final Reserva reserva;
   const VoucherQrScreen({super.key, required this.reserva});
 
   @override
+  State<VoucherQrScreen> createState() => _VoucherQrScreenState();
+}
+
+class _VoucherQrScreenState extends State<VoucherQrScreen> {
+  String? _signedQrToken;
+  String? _expiresAt;
+  bool _loadingQr = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _solicitarQrFirmado();
+  }
+
+  Future<void> _solicitarQrFirmado() async {
+    try {
+      final pnr = widget.reserva.pnr ?? widget.reserva.id;
+      final res = await ApiClient.post(
+        '/reservas/voucher-qr/sign',
+        body: {
+          'reservaId': widget.reserva.id,
+          'pnr': pnr,
+          'vertical': widget.reserva.tipo,
+        },
+      );
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['token'] is String) {
+          if (mounted) {
+            setState(() {
+              _signedQrToken = decoded['token'] as String;
+              _expiresAt = decoded['expires_at']?.toString();
+              _loadingQr = false;
+            });
+          }
+          return;
+        }
+      }
+    } catch (_) {}
+    if (mounted) {
+      setState(() => _loadingQr = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final reserva = widget.reserva;
     final pnr = reserva.pnr ?? reserva.id;
 
     return Scaffold(
@@ -81,6 +130,43 @@ class VoucherQrScreen extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 16),
+
+                    // Código QR firmado criptográficamente (HMAC-SHA256 con expiración)
+                    if (_loadingQr)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 12),
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    else if (_signedQrToken != null && _signedQrToken!.isNotEmpty) ...[
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: BookingColors.actionBlue.withValues(alpha: 0.2)),
+                        ),
+                        child: Column(
+                          children: [
+                            QrImageView(
+                              data: _signedQrToken!,
+                              version: QrVersions.auto,
+                              size: 168,
+                            ),
+                            const SizedBox(height: 6),
+                            const Text(
+                              'QR verificado (HMAC-SHA256)',
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: BookingColors.successGreen),
+                            ),
+                            if (_expiresAt != null)
+                              Text(
+                                'Vigencia hasta: ${_expiresAt!.substring(0, 16).replaceFirst('T', ' ')} UTC',
+                                style: const TextStyle(fontSize: 10, color: BookingColors.textMuted),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
 
                     // Detalles del servicio
                     Row(

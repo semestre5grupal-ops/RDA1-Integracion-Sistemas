@@ -1,13 +1,18 @@
-import { Controller, Post, Get, Body, Param, Headers, Req, HttpCode, HttpStatus, Version, UsePipes, ValidationPipe } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiHeader, ApiParam } from '@nestjs/swagger';
+import { Controller, Post, Get, Body, Param, Headers, Req, HttpCode, HttpStatus, Version, UsePipes, ValidationPipe, Optional, UseGuards } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiHeader, ApiParam, ApiBearerAuth } from '@nestjs/swagger';
 import { ReservasService } from './reservas.service';
 import { CheckinNotificationDto } from './dto/checkin-notification.dto';
 import { SincronizarClienteDto } from './dto/sincronizar-cliente.dto';
+import { VoucherQrSignerService } from '../../core/security/voucher-qr-signer.service';
+import { SupabaseAuthGuard } from '../../core/guards/supabase-auth.guard';
 
 @ApiTags('Reservas y Check-in Cross-Platform (RDA2)')
 @Controller('reservas')
 export class ReservasController {
-  constructor(private readonly reservasService: ReservasService) {}
+  constructor(
+    private readonly reservasService: ReservasService,
+    @Optional() private readonly voucherQrSigner?: VoucherQrSignerService,
+  ) {}
 
   /**
    * Endpoint Receptor de Check-in Presencial
@@ -133,6 +138,43 @@ export class ReservasController {
   @ApiParam({ name: 'id', description: 'ID o localizador de la reserva' })
   async getEstado(@Param('id') id: string) {
     return this.reservasService.getEstadoReserva(id);
+  }
+
+  /**
+   * Emisión de token QR firmado criptográficamente (HMAC-SHA256 con expiración) para check-in.
+   */
+  @Post('voucher-qr/sign')
+  @Version(['1', '2', '3'])
+  @UseGuards(SupabaseAuthGuard)
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Generar payload QR firmado con HMAC-SHA256 y expiración para voucher de check-in' })
+  @ApiResponse({ status: 200, description: 'Token QR firmado generado.' })
+  @ApiResponse({ status: 401, description: 'No autenticado.' })
+  signVoucherQr(
+    @Body() body: { reservaId: string; pnr: string; vertical?: string; ttlSeconds?: number },
+  ) {
+    const signer = this.voucherQrSigner || new VoucherQrSignerService();
+    return signer.signVoucher({
+      reservaId: body?.reservaId,
+      pnr: body?.pnr,
+      vertical: body?.vertical || 'general',
+      ttlSeconds: body?.ttlSeconds,
+    });
+  }
+
+  /**
+   * Verificación criptográfica del QR de check-in en mostrador / operador socio.
+   */
+  @Post('voucher-qr/verify')
+  @Version(['1', '2', '3'])
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Verificar autenticidad, integridad HMAC y vigencia de un voucher QR' })
+  @ApiResponse({ status: 200, description: 'Voucher QR válido.' })
+  @ApiResponse({ status: 401, description: 'Firma HMAC inválida o voucher expirado.' })
+  verifyVoucherQr(@Body() body: { token: string }) {
+    const signer = this.voucherQrSigner || new VoucherQrSignerService();
+    return signer.verifyVoucher(body?.token);
   }
 }
 

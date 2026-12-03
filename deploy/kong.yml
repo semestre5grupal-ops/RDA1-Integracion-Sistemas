@@ -104,6 +104,10 @@ services:
         config:
           minute: 30
           policy: local
+      - name: jwt
+        config:
+          claims_to_verify:
+            - exp
 
 plugins:
   # Plugins Globales aplicados en el Borde (Norte-Sur §8.5)
@@ -115,17 +119,18 @@ plugins:
           - "Server"
       add:
         headers:
-          - "X-Ecosystem: Booking-PUCE-RDA2"
+          - "X-Ecosystem: Booking-PUCE-RDA3"
           - "X-Mesh-Edge-Protected: true"
 
 consumers:
+  # Secretos inyectados desde gestor de secretos / variables de entorno (nunca hardcodeados)
   - username: partner-daniel-autos
     keyauth_credentials:
-      - key: key_aut_daniel_secret_123
+      - key: "${PARTNER_DANIEL_AUTOS_API_KEY}"
   - username: partner-mateo-autos
     keyauth_credentials:
-      - key: key_aut_mateo_secret_456
+      - key: "${PARTNER_MATEO_AUTOS_API_KEY}"
   - username: partner-gloria-atracciones
     keyauth_credentials:
-      - key: key_atr_gloria_secret_789
+      - key: "${PARTNER_GLORIA_ATRACCIONES_API_KEY}"
 
