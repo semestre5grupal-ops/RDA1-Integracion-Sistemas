@@ -38,10 +38,12 @@ export class SupabaseAuthGuard implements CanActivate {
 
     if (!authHeader) {
       const allowEvaluationHeaders = this.allowEvaluationHeaders(request);
+      const configuredTestAdminKey = process.env.SECURITY_TEST_ADMIN_KEY?.trim();
       const adminKey = request.headers['x-admin-key'];
       if (
         allowEvaluationHeaders &&
-        (adminKey === 'admin-secret' || adminKey === 'Admin123!')
+        configuredTestAdminKey &&
+        adminKey === configuredTestAdminKey
       ) {
         request.user = {
           id: 'admin-local-eval',
@@ -51,7 +53,7 @@ export class SupabaseAuthGuard implements CanActivate {
         return true;
       }
 
-      // Soporte para evaluación de roles Cátedra RDA2 (§5) vía cabecera técnica
+      // Soporte para evaluación de roles Cátedra RDA2 (§5) vía cabecera técnica solo en test/local habilitado
       const roleHeader = request.headers['x-role'];
       if (allowEvaluationHeaders && roleHeader) {
         const rolNorm = String(roleHeader).toLowerCase();
@@ -72,6 +74,7 @@ export class SupabaseAuthGuard implements CanActivate {
     }
 
     const token = parts[1];
+    this.validarClaimsBasicosJwt(token);
 
     const cachedUser = getCachedSupabaseUser(token);
     if (cachedUser) {
@@ -91,6 +94,40 @@ export class SupabaseAuthGuard implements CanActivate {
     // Inyectar el usuario validado en el objeto de la petición para que los controladores lo usen
     request.user = data.user;
     return true;
+  }
+
+  /**
+   * Verificación previa de claims estándar JWT (Semana 11 §11.1):
+   * comprueba presencia de `sub`, expiración `exp`, `aud` y `iss` (si aplica)
+   * antes de consultar caché o Supabase. La firma siempre se valida en Supabase.
+   */
+  private validarClaimsBasicosJwt(token: string): void {
+    const segments = token.split('.');
+    if (segments.length !== 3) return;
+    let payload: Record<string, any>;
+    try {
+      payload = JSON.parse(Buffer.from(segments[1], 'base64url').toString('utf8'));
+    } catch {
+      throw new UnauthorizedException('Token JWT malformado.');
+    }
+
+    if (!payload.sub || typeof payload.sub !== 'string') {
+      throw new UnauthorizedException('Token JWT inválido: falta claim sub.');
+    }
+    if (typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now()) {
+      throw new UnauthorizedException('Token expirado (claim exp vencido).');
+    }
+    if (payload.aud && payload.aud !== 'authenticated' && payload.aud !== 'service_role') {
+      throw new UnauthorizedException('Token JWT inválido: audiencia no autorizada.');
+    }
+    if (
+      this.supabaseUrl &&
+      payload.iss &&
+      typeof payload.iss === 'string' &&
+      !payload.iss.startsWith(this.supabaseUrl.replace(/\/+$/, ''))
+    ) {
+      throw new UnauthorizedException('Token JWT inválido: emisor (iss) no confiable.');
+    }
   }
 
   private allowEvaluationHeaders(request: {

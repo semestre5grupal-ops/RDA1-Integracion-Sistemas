@@ -43,10 +43,24 @@ export class RabbitMqEventBusService implements OnModuleInit, OnModuleDestroy {
     } catch (e) {}
   }
 
+  private maskBrokerUrl(rawUrl: string): string {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.username || parsed.password) {
+        parsed.username = '***';
+        parsed.password = '***';
+      }
+      return parsed.toString();
+    } catch {
+      return rawUrl.replace(/\/\/[^@]+@/, '//***:***@');
+    }
+  }
+
   private async conectarRabbitMQ(): Promise<void> {
     const url = process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672';
+    const safeUrl = this.maskBrokerUrl(url);
     try {
-      this.logger.log(`[RabbitMQ] Intentando conexión con broker en ${url}`);
+      this.logger.log(`[RabbitMQ] Intentando conexión con broker en ${safeUrl}`);
       this.connection = await amqp.connect(url, { timeout: 10000 });
       this.channel = await this.connection.createChannel();
 
@@ -93,7 +107,7 @@ export class RabbitMqEventBusService implements OnModuleInit, OnModuleDestroy {
       this.logger.log('✅ [RabbitMQ] Conectado exitosamente y topologías declaradas (Topic Exchange: booking.events + DLQ).');
     } catch (err) {
       this.isConnected = false;
-      this.logger.warn(`⚠️ [RabbitMQ] Broker no disponible en ${url} (${err.message}). Operando en modo Fallback en memoria.`);
+      this.logger.warn(`⚠️ [RabbitMQ] Broker no disponible en ${safeUrl} (${err.message}). Operando en modo Fallback en memoria.`);
     }
   }
 

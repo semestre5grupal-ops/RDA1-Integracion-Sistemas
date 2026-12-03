@@ -511,7 +511,7 @@ export class AdminService {
     const rol = body?.rol === 'admin' ? 'admin' : 'cliente';
     const errores: string[] = [];
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) errores.push('El correo no es válido.');
-    if (password.length < 6 || password.length > 72) errores.push('La contraseña debe tener entre 6 y 72 caracteres.');
+    if (password.length < 8 || password.length > 72) errores.push('La contraseña debe tener entre 8 y 72 caracteres.');
     if (errores.length) throw new BadRequestException(errores);
 
     const { data, error } = await this.supabase.auth.admin.createUser({

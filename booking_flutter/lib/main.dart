@@ -4,6 +4,7 @@ import 'offline/cola_reservas.dart';
 import 'offline/enviadores.dart';
 import 'offline/estado_red.dart';
 import 'providers/auth_provider.dart';
+import 'services/api_client.dart';
 import 'services/sesion_storage.dart';
 import 'providers/currency_provider.dart';
 import 'screens/admin/admin_screen.dart';
@@ -27,11 +28,26 @@ void main() {
 class BookingApp extends StatelessWidget {
   const BookingApp({super.key});
 
+  static final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+
   @override
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => AuthProvider()..initAuth()),
+        ChangeNotifierProvider(
+          create: (_) {
+            final auth = AuthProvider()..initAuth();
+            ApiClient.configureAuth(
+              tokenProvider: () => auth.token,
+              onRefreshToken: () => auth.renovarTokenSiAplica(),
+              onUnauthorized: () async {
+                await auth.purgarSesionPorExpiracion();
+                navigatorKey.currentState?.pushNamedAndRemoveUntil('/login', (_) => false);
+              },
+            );
+            return auth;
+          },
+        ),
         ChangeNotifierProvider(create: (_) => CurrencyProvider()),
         // Reservas hechas sin conexión: se guardan cifradas y se envían al volver la red.
         ChangeNotifierProvider(
@@ -44,6 +60,7 @@ class BookingApp extends StatelessWidget {
         ChangeNotifierProvider(create: (ctx) => EstadoRed(cola: ctx.read<ColaReservas>())),
       ],
       child: MaterialApp(
+        navigatorKey: navigatorKey,
         title: 'Booking.com | Viajes y Reservas',
         debugShowCheckedModeBanner: false,
         theme: BookingTheme.lightTheme,

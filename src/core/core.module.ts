@@ -11,6 +11,7 @@ import { Configuracion } from './entities/configuracion.entity';
 import { WinstonPhysicalLoggerService } from './logger/winston-logger.service';
 import { TraceContextService } from './tracing/trace-context.service';
 import { HealthController } from './health/health.controller';
+import { SesionSupabaseService } from './auth/sesion-supabase.service';
 
 @Module({
   imports: [
@@ -25,7 +26,7 @@ import { HealthController } from './health/health.controller';
     ]),
   ],
   controllers: [HealthController],
-  providers: [WinstonPhysicalLoggerService, TraceContextService],
-  exports: [TypeOrmModule, WinstonPhysicalLoggerService, TraceContextService],
+  providers: [WinstonPhysicalLoggerService, TraceContextService, SesionSupabaseService],
+  exports: [TypeOrmModule, WinstonPhysicalLoggerService, TraceContextService, SesionSupabaseService],
 })
 export class CoreModule {}

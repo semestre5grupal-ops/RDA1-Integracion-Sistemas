@@ -64,10 +64,38 @@ class ApiException implements Exception {
 }
 
 class ApiClient {
-  static final http.Client _client = http.Client();
+  static http.Client _client = http.Client();
   static const Uuid _uuid = Uuid();
   static const String _fpKey = 'booking_device_fingerprint_v1';
   static String? _cachedFingerprint;
+
+  /// Proveedor centralizado de JWT (inyecta Bearer automáticamente si no se pasa manual).
+  static String? Function()? _tokenProvider;
+
+  /// Callback opcional para renovar el token una sola vez ante HTTP 401.
+  static Future<String?> Function()? _onRefreshToken;
+
+  /// Callback determinista ante HTTP 401 irrecuperable (purga sesión + redirección a Login).
+  static Future<void> Function()? _onUnauthorized;
+
+  static void configureAuth({
+    String? Function()? tokenProvider,
+    Future<String?> Function()? onRefreshToken,
+    Future<void> Function()? onUnauthorized,
+    http.Client? client,
+  }) {
+    _tokenProvider = tokenProvider;
+    _onRefreshToken = onRefreshToken;
+    _onUnauthorized = onUnauthorized;
+    if (client != null) _client = client;
+  }
+
+  static void resetConfig() {
+    _tokenProvider = null;
+    _onRefreshToken = null;
+    _onUnauthorized = null;
+    _client = http.Client();
+  }
 
   /// Obtiene o genera la huella persistente del dispositivo (`X-Device-Fingerprint`),
   /// obligatoria en el contrato de vuelos (`/vuelos/*`) para asociar holds y reservas.
@@ -98,7 +126,8 @@ class ApiClient {
     String? correlationId,
     bool includeFingerprint = false,
   }) async {
-    final corr = correlationId ?? 'corr-${_uuid.v4().substring(0, 8)}';
+    final corr = correlationId ?? 'corr-app-${_uuid.v4()}';
+    final effectiveToken = (token != null && token.isNotEmpty) ? token : _tokenProvider?.call();
     final headers = <String, String>{
       'Content-Type': 'application/json',
       'Accept': 'application/json',
@@ -107,13 +136,50 @@ class ApiClient {
     if (idempotencyKey != null && idempotencyKey.isNotEmpty) {
       headers['Idempotency-Key'] = idempotencyKey;
     }
-    if (token != null && token.isNotEmpty) {
-      headers['Authorization'] = 'Bearer $token';
+    if (effectiveToken != null && effectiveToken.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $effectiveToken';
     }
     if (includeFingerprint) {
       headers['X-Device-Fingerprint'] = await getDeviceFingerprint();
     }
     return headers;
+  }
+
+  /// Ejecuta la llamada HTTP con manejo determinista de HTTP 401:
+  /// 1) Si recibe 401 y la petición llevaba Bearer, intenta renovar 1 vez con refresh_token.
+  /// 2) Si la renovación devuelve nuevo token, reintenta la solicitud original.
+  /// 3) Si vuelve a responder 401 o la renovación falla, purga sesión y redirige a Login.
+  static Future<http.Response> _executeWith401Interceptor(
+    Future<http.Response> Function(Map<String, String> headers) send, {
+    String? token,
+    String? idempotencyKey,
+    String? correlationId,
+    bool includeFingerprint = false,
+  }) async {
+    final corr = correlationId ?? 'corr-app-${_uuid.v4()}';
+    final headers = await _buildHeaders(
+      token: token,
+      idempotencyKey: idempotencyKey,
+      correlationId: corr,
+      includeFingerprint: includeFingerprint,
+    );
+    var res = await send(headers);
+    if (res.statusCode == 401 && headers.containsKey('Authorization')) {
+      final refreshed = await _onRefreshToken?.call();
+      if (refreshed != null && refreshed.isNotEmpty) {
+        final retryHeaders = await _buildHeaders(
+          token: refreshed,
+          idempotencyKey: idempotencyKey,
+          correlationId: corr,
+          includeFingerprint: includeFingerprint,
+        );
+        res = await send(retryHeaders);
+      }
+      if (res.statusCode == 401) {
+        await _onUnauthorized?.call();
+      }
+    }
+    return res;
   }
 
   static ApiException parseError(http.Response res) {
@@ -168,12 +234,12 @@ class ApiClient {
     Duration? timeout,
   }) async {
     final uri = _buildUri(path, queryParams);
-    final headers = await _buildHeaders(
+    return _executeWith401Interceptor(
+      (headers) => _client.get(uri, headers: headers).timeout(timeout ?? ApiConfig.timeout),
       token: token,
       correlationId: correlationId,
       includeFingerprint: includeFingerprint,
     );
-    return await _client.get(uri, headers: headers).timeout(timeout ?? ApiConfig.timeout);
   }
 
   static Future<http.Response> post(
@@ -186,19 +252,19 @@ class ApiClient {
     Duration? timeout,
   }) async {
     final uri = _buildUri(path);
-    final headers = await _buildHeaders(
+    return _executeWith401Interceptor(
+      (headers) => _client
+          .post(
+            uri,
+            headers: headers,
+            body: body != null ? jsonEncode(body) : null,
+          )
+          .timeout(timeout ?? ApiConfig.timeout),
       token: token,
       idempotencyKey: idempotencyKey,
       correlationId: correlationId,
       includeFingerprint: includeFingerprint,
     );
-    return await _client
-        .post(
-          uri,
-          headers: headers,
-          body: body != null ? jsonEncode(body) : null,
-        )
-        .timeout(timeout ?? ApiConfig.timeout);
   }
 
   static Future<http.Response> put(
@@ -210,18 +276,18 @@ class ApiClient {
     Duration? timeout,
   }) async {
     final uri = _buildUri(path);
-    final headers = await _buildHeaders(
+    return _executeWith401Interceptor(
+      (headers) => _client
+          .put(
+            uri,
+            headers: headers,
+            body: body != null ? jsonEncode(body) : null,
+          )
+          .timeout(timeout ?? ApiConfig.timeout),
       token: token,
       correlationId: correlationId,
       includeFingerprint: includeFingerprint,
     );
-    return await _client
-        .put(
-          uri,
-          headers: headers,
-          body: body != null ? jsonEncode(body) : null,
-        )
-        .timeout(timeout ?? ApiConfig.timeout);
   }
 
   static Future<http.Response> delete(
@@ -233,11 +299,11 @@ class ApiClient {
     Duration? timeout,
   }) async {
     final uri = _buildUri(path, queryParams);
-    final headers = await _buildHeaders(
+    return _executeWith401Interceptor(
+      (headers) => _client.delete(uri, headers: headers).timeout(timeout ?? ApiConfig.timeout),
       token: token,
       correlationId: correlationId,
       includeFingerprint: includeFingerprint,
     );
-    return await _client.delete(uri, headers: headers).timeout(timeout ?? ApiConfig.timeout);
   }
 }
