@@ -541,15 +541,27 @@ export class AtraccionesService implements OnModuleInit {
   // 1.2.D. Sincronización con Alisson Basantes (NODE_ATR_ALISSON)
   async syncAlissonCatalog(): Promise<void> {
     try {
-      const { data } = await firstValueFrom(
-        this.httpService.get('https://alisson-atracciones-api.azurewebsites.net/api/v3/atracciones?limit=50', {
-          headers: { 'X-API-Key': 'atr-f575172d62a81d51e87fbc0a37952d984ce1c078' },
-          timeout: 8000,
-        }),
-      );
-      const items = Array.isArray(data) ? data : (data?.items || data?.data || []);
-      for (const item of items) {
-        await this.upsertPartnerAttraction(item, 'NODE_ATR_ALISSON');
+      const headers = { 'X-API-Key': 'atr-f575172d62a81d51e87fbc0a37952d984ce1c078' };
+      let page = 1;
+      let totalPages = 1;
+      const maxPages = 20;
+
+      while (page <= totalPages && page <= maxPages) {
+        const { data } = await firstValueFrom(
+          this.httpService.get('https://alisson-atracciones-api.azurewebsites.net/api/v3/atracciones', {
+            params: { limit: 50, page },
+            headers,
+            timeout: 8000,
+          }),
+        );
+        const items = Array.isArray(data) ? data : (data?.items || data?.data || []);
+        for (const item of items) {
+          await this.upsertPartnerAttraction(item, 'NODE_ATR_ALISSON');
+        }
+        const metaPages = Number(data?.metadata?.total_pages || 1);
+        totalPages = Number.isFinite(metaPages) && metaPages > 0 ? metaPages : 1;
+        if (items.length === 0) break;
+        page++;
       }
     } catch (e: any) {
       this.logger.warn(`Error al sincronizar catálogo con Alisson: ${e.message}`);

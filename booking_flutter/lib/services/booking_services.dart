@@ -152,7 +152,7 @@ class BookingServices {
   // 2. ATRACCIONES
   // =========================================================================
 
-  static Future<List<Atraccion>> getAtracciones({int page = 1, int limit = 100}) async {
+  static Future<List<Atraccion>> getAtracciones({int page = 1, int limit = 250}) async {
     final res = await ApiClient.get(
       '/atracciones',
       queryParams: {'page': page.toString(), 'limit': limit.toString()},

@@ -58,7 +58,7 @@ class _AtraccionesSearchScreenState extends State<AtraccionesSearchScreen> {
       });
     }
     try {
-      final list = await BookingServices.getAtracciones(page: 1, limit: 100);
+      final list = await BookingServices.getAtracciones(page: 1, limit: 250);
       if (mounted) {
         setState(() {
           _atracciones = list;

@@ -37,7 +37,7 @@ export function AtraccionesSearchPage() {
       setError(null);
     }
     try {
-      const result = await getAtracciones({ page: 1, limit: 100 });
+      const result = await getAtracciones({ page: 1, limit: 250 });
       let items = result.data || result;
       if (!Array.isArray(items)) items = [];
       setAtracciones((prev) => {
