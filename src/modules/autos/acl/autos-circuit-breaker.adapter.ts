@@ -434,7 +434,7 @@ export class AutosCircuitBreakerAdapter {
       for (const c of rawCars) {
         const vId = c.vehicle_id || c.auto_id || c.id;
         if (!vId) continue;
-        const stockDisp = Number(c.stock_disponible ?? c.unidades_disponibles ?? c.stock ?? c.available_units ?? 3);
+        const stockDisp = Number(c.stock_disponible ?? c.unidades_disponibles ?? c.stock ?? c.available_units ?? 1);
         const stockTotal = Number(c.stock_total ?? c.stock ?? stockDisp);
         const rawSt = String(c.estado || c.status || 'DISPONIBLE').toUpperCase();
         const isAvail = (rawSt === 'DISPONIBLE' || rawSt === 'AVAILABLE' || rawSt === 'ACTIVO' || rawSt === 'ACTIVE') && !c.mantenimiento_requerido && stockDisp > 0;
