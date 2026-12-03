@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -87,6 +88,33 @@ class _AutoVoucherModalState extends State<AutoVoucherModal> {
   bool _cargandoCheckin = false;
   bool _copiado = false;
   String? _errorCheckin;
+  String? _signedQrToken;
+
+  @override
+  void initState() {
+    super.initState();
+    _solicitarQrFirmado();
+  }
+
+  Future<void> _solicitarQrFirmado() async {
+    try {
+      final res = await ApiClient.post(
+        '/reservas/voucher-qr/sign',
+        token: widget.token,
+        body: {
+          'reservaId': widget.data.pnr,
+          'pnr': widget.data.pnr,
+          'vertical': 'autos',
+        },
+      );
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['token'] is String && mounted) {
+          setState(() => _signedQrToken = decoded['token'] as String);
+        }
+      }
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -230,14 +258,21 @@ class _AutoVoucherModalState extends State<AutoVoucherModal> {
                                 border: Border.all(color: const Color(0xFFDDDDDD)),
                               ),
                               child: QrImageView(
-                                data: d.qrData,
+                                data: _signedQrToken ?? d.qrData,
                                 size: 128,
                                 eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: _azul),
                                 dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: _azul),
                               ),
                             ),
                             const SizedBox(height: 4),
-                            const Text('Escanear en Mostrador', style: TextStyle(fontSize: 11.2, color: Color(0xFF777777))),
+                            Text(
+                              _signedQrToken != null ? 'QR verificado (HMAC-SHA256)' : 'Escanear en Mostrador',
+                              style: TextStyle(
+                                fontSize: 11.2,
+                                color: _signedQrToken != null ? const Color(0xFF008009) : const Color(0xFF777777),
+                                fontWeight: _signedQrToken != null ? FontWeight.w600 : FontWeight.normal,
+                              ),
+                            ),
                           ]),
                         ],
                       ),

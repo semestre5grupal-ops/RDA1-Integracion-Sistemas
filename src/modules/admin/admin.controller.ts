@@ -14,6 +14,7 @@ import { AdminAuditService, actorDesdeRequest } from './admin-audit.service';
 import { AdminProveedoresService } from './admin-proveedores.service';
 import { SupabaseAuthGuard } from '../../core/guards/supabase-auth.guard';
 import { AdminRoleGuard } from '../../core/guards/admin-role.guard';
+import { SecurityAuditService } from '../../core/security/security-audit.service';
 
 import { ConnectorHealthService } from './connector-health.service';
 
@@ -33,6 +34,7 @@ export class AdminController {
     private readonly connectorHealthService: ConnectorHealthService,
     private readonly metricasService: AdminMetricasService,
     @Optional() private readonly rabbit?: RabbitMqEventBusService,
+    @Optional() private readonly securityAudit?: SecurityAuditService,
   ) {}
 
   // ── Monitor de Nodos del Ecosistema y Kill-Switches (RDA2 Brecha B-03) ───
@@ -198,6 +200,18 @@ export class AdminController {
       quitar_admin: 'Quitó rol de administrador', cambiar_password: 'Cambió la contraseña',
     };
     await this.auditService.registrar(actorDesdeRequest(req), etiquetas[body.action] || body.action, 'usuario', res.email || id, { userId: id });
+    if (body?.action === 'promover_admin' || body?.action === 'quitar_admin') {
+      this.securityAudit?.record('auth.role.changed', {
+        req,
+        status_code: 200,
+        razon: body.action,
+        metadata: {
+          target_user_id: id,
+          target_email: res.email || null,
+          new_role: body.action === 'promover_admin' ? 'ADMIN' : 'CLIENTE',
+        },
+      });
+    }
     return res;
   }
 

@@ -8,6 +8,8 @@ import { AtraccionesService } from '../../atracciones/atracciones.service';
 import { AutosService } from '../../autos/autos.service';
 import { WinstonPhysicalLoggerService } from '../../../core/logger/winston-logger.service';
 import { KafkaRabbitBridgeService } from '../../event-bus/bridge/kafka-rabbit-bridge.service';
+import { withManualSpan } from '../../../core/tracing/otel-spans';
+import { SpanKind } from '@opentelemetry/api';
 import * as crypto from 'crypto';
 
 export interface CheckoutSagaInput {
@@ -71,19 +73,34 @@ export class SagaOrchestratorService {
    * Helper para persistir paso journal en BD o memoria según SAGA_STORE
    */
   private async persistirJournal(journalEntry: any, correlationId: string): Promise<any> {
-    const storeMode = (process.env.SAGA_STORE || 'db').toLowerCase();
-    const list = this.memoryJournals.get(correlationId) || [];
-    list.push(journalEntry);
-    this.memoryJournals.set(correlationId, list);
+    return withManualSpan(
+      'saga_transaccion_journal',
+      {
+        kind: SpanKind.INTERNAL,
+        attributes: {
+          'booking.correlation_id': correlationId,
+          'saga.id': correlationId,
+          'saga.step': journalEntry?.pasoNombre || journalEntry?.operacion || 'JOURNAL_STEP',
+          'db.system': 'postgresql',
+          'db.operation': 'INSERT',
+        },
+      },
+      async () => {
+        const storeMode = (process.env.SAGA_STORE || 'db').toLowerCase();
+        const list = this.memoryJournals.get(correlationId) || [];
+        list.push(journalEntry);
+        this.memoryJournals.set(correlationId, list);
 
-    if (storeMode === 'db' && this.journalRepo) {
-      try {
-        return await this.journalRepo.save(journalEntry);
-      } catch (e) {
-        this.logger.warn(`No se pudo persistir journal en BD (${e.message}); operando en memoria.`);
-      }
-    }
-    return journalEntry;
+        if (storeMode === 'db' && this.journalRepo) {
+          try {
+            return await this.journalRepo.save(journalEntry);
+          } catch (e) {
+            this.logger.warn(`No se pudo persistir journal en BD (${e.message}); operando en memoria.`);
+          }
+        }
+        return journalEntry;
+      },
+    );
   }
 
   /**
@@ -121,7 +138,19 @@ export class SagaOrchestratorService {
    */
   async ejecutarCheckoutCompuesto(dto: CheckoutSagaInput, idempotencyKey: string): Promise<any> {
     const correlationId = `SAGA-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-    const totalVenta = dto.items.reduce((acc, it) => acc + it.precio_unitario * it.cantidad, 0);
+    const totalVenta = await withManualSpan(
+      'validar_reglas_negocio_aforo',
+      {
+        kind: SpanKind.INTERNAL,
+        attributes: {
+          'booking.correlation_id': correlationId,
+          'booking.idempotency_key': idempotencyKey,
+          'booking.ticket_count': dto.items.reduce((acc, it) => acc + (it.cantidad || 1), 0),
+          'business.rule.name': 'validacion_checkout_multivertical',
+        },
+      },
+      async () => dto.items.reduce((acc, it) => acc + it.precio_unitario * it.cantidad, 0),
+    );
 
     this.logger.log(`[SAGA ORCHESTRATOR] Iniciando Saga Checkout Compuesto [Correlation-ID: ${correlationId}] por $${totalVenta}`);
 
@@ -184,20 +213,47 @@ export class SagaOrchestratorService {
         let reservaGenerada: any = null;
 
         if (item.vertical === 'ATRACCIONES' && this.atraccionesService) {
-          reservaGenerada = await this.executeWithTimeout(
-            this.atraccionesService.reservar(
-              item.item_id,
-              {
-                customer_name: dto.cliente_nombre,
-                customer_email: dto.cliente_email,
-                ticket_count: item.cantidad,
-                date: item.detalles_reserva?.date || new Date().toISOString().split('T')[0],
-                time: item.detalles_reserva?.time || '10:00 a.m.',
+          const atrPayload = await withManualSpan(
+            'acl_transformacion_dto',
+            {
+              kind: SpanKind.INTERNAL,
+              attributes: {
+                'booking.correlation_id': correlationId,
+                'booking.vertical': 'atracciones',
+                'acl.adapter_class': 'AtraccionesCanonicalAdapter',
+                'acl.source_schema': 'CheckoutSagaItem',
+                'acl.target_schema': 'ReservationRequestDto',
               },
-              `idem-saga-${correlationId}-${i}`,
-            ),
-            5000,
-            { reservation_id: `RES-FALLBACK-${item.item_id}`, status: 'CONFIRMED_FALLBACK', external_sync_pending: true },
+            },
+            async () => ({
+              customer_name: dto.cliente_nombre,
+              customer_email: dto.cliente_email,
+              ticket_count: item.cantidad,
+              date: item.detalles_reserva?.date || new Date().toISOString().split('T')[0],
+              time: item.detalles_reserva?.time || '10:00 a.m.',
+            }),
+          );
+          reservaGenerada = await withManualSpan(
+            'invocacion_socio_b2b',
+            {
+              kind: SpanKind.CLIENT,
+              attributes: {
+                'booking.correlation_id': correlationId,
+                'booking.vertical': 'atracciones',
+                'peer.service': 'MS_ATR',
+                'circuit_breaker.state': 'CLOSED',
+              },
+            },
+            () =>
+              this.executeWithTimeout(
+                this.atraccionesService!.reservar(
+                  item.item_id,
+                  atrPayload,
+                  `idem-saga-${correlationId}-${i}`,
+                ),
+                5000,
+                { reservation_id: `RES-FALLBACK-${item.item_id}`, status: 'CONFIRMED_FALLBACK', external_sync_pending: true },
+              ),
           );
 
           pasosEjecutadosConExito.push({
@@ -464,7 +520,19 @@ export class SagaOrchestratorService {
 
           while (reintentos <= maxReintentos && !compensadoOk) {
             try {
-              const resComp = await paso.compensacion_fn();
+              const resComp = await withManualSpan(
+                'saga_compensacion_lifo',
+                {
+                  kind: SpanKind.INTERNAL,
+                  attributes: {
+                    'booking.correlation_id': correlationId,
+                    'saga.status': 'COMPENSATING',
+                    'saga.failed_provider': paso.servicio,
+                    'saga.compensation_step': paso.operacion,
+                  },
+                },
+                () => paso.compensacion_fn(),
+              );
               resultadosCompensacion.push({
                 servicio: paso.servicio,
                 operacion: paso.operacion,

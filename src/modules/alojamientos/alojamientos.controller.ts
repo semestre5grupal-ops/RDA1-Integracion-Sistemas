@@ -21,6 +21,7 @@ import {
 } from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
+import { SupabaseAuthGuard } from '../../core/guards/supabase-auth.guard';
 import { AlojamientosService } from './alojamientos.service';
 import {
   ApiTags,
@@ -311,6 +312,7 @@ export class AlojamientosController {
   }
 
   @Post('orders/:orderId/cancel')
+  @UseGuards(SupabaseAuthGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Cancelar una orden de alojamiento (Requiere Idempotency-Key)' })
   @ApiParam({ name: 'orderId', description: 'UUID de la orden a cancelar', type: 'string' })
@@ -423,6 +425,7 @@ export class AlojamientosController {
   }
 
   @Post('reservations/:reservationId/cancel')
+  @UseGuards(SupabaseAuthGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Cancelar una reserva existente (Requiere Idempotency-Key)' })
   @ApiParam({ name: 'reservationId', description: 'ID de la reserva a cancelar', type: 'string' })

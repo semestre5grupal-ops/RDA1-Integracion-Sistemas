@@ -25,8 +25,10 @@ import { TraceContextMiddleware } from './core/tracing/trace-context.middleware'
 import { IpAccessControlMiddleware } from './core/security/ip-access-control.middleware';
 import { EdgeRateLimitMiddleware } from './core/security/edge-rate-limit.middleware';
 import { SecurityAuditMiddleware } from './core/security/security-audit.middleware';
+import { SreMetricsMiddleware } from './core/observability/sre-metrics.middleware';
 import { SecurityModule } from './core/security/security.module';
 import { OAuth2Module } from './core/oauth2/oauth2.module';
+import { ObservabilidadModule } from './modules/observabilidad/observabilidad.module';
 import { ContractsModule } from './modules/contracts/contracts.module';
 import { ReservasModule } from './modules/reservas/reservas.module';
 import { ClientesModule } from './modules/clientes/clientes.module';
@@ -124,6 +126,7 @@ import { ServiceMeshModule } from './modules/service-mesh/service-mesh.module';
     ReservasModule,
     ClientesModule,
     ServiceMeshModule,
+    ObservabilidadModule,
   ],
   controllers: [],
   providers: [TraceContextMiddleware],
@@ -136,6 +139,7 @@ export class AppModule implements NestModule {
         EdgeRateLimitMiddleware,
         TraceContextMiddleware,
         SecurityAuditMiddleware,
+        SreMetricsMiddleware,
       )
       .forRoutes({ path: '*', method: RequestMethod.ALL });
   }
