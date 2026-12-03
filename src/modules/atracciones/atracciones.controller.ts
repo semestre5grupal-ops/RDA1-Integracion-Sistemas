@@ -1,7 +1,7 @@
 import { Controller, Get, Param, Query, UseInterceptors, Header, Headers, Post, Put, Patch, Delete, Body, HttpCode, HttpStatus, HttpException, UseGuards, Req, UsePipes, ValidationPipe } from '@nestjs/common';
 import { CacheInterceptor } from '@nestjs/cache-manager';
 import { AtraccionesService } from './atracciones.service';
-import { ApiTags, ApiOperation, ApiResponse, ApiParam, ApiBody } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiTags, ApiOperation, ApiResponse, ApiParam, ApiBody } from '@nestjs/swagger';
 import { AtraccionResponseDto } from './dto/atraccion-response.dto';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
 import { SearchAtraccionesRequestDto } from './dto/search-atracciones.dto';
@@ -91,6 +91,8 @@ export class AtraccionesController {
   }
 
   @Post('reservations/:reservationId/cancel')
+  @UseGuards(SupabaseAuthGuard)
+  @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Cancelar una reserva existente con compensación Saga y reembolso' })
   @ApiParam({ name: 'reservationId', description: 'ID de la reserva a cancelar', type: 'string' })
@@ -108,6 +110,8 @@ export class AtraccionesController {
   }
 
   @Post('reservas/:reservationId/cancel')
+  @UseGuards(SupabaseAuthGuard)
+  @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Cancelar una reserva existente (Alias v2 OpenAPI)' })
   async cancelarReservaAlias(

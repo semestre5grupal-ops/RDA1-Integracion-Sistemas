@@ -120,6 +120,14 @@ class ApiClient {
     }
   }
 
+  /// Genera un header W3C Trace Context válido (`00-<trace_id:32hex>-<span_id:16hex>-01`)
+  /// para que las trazas en Jaeger nazcan desde la app móvil (Semana 10 §10.2).
+  static String _generarTraceparent() {
+    final traceId = _uuid.v4().replaceAll('-', '');
+    final spanId = _uuid.v4().replaceAll('-', '').substring(0, 16);
+    return '00-$traceId-$spanId-01';
+  }
+
   static Future<Map<String, String>> _buildHeaders({
     String? token,
     String? idempotencyKey,
@@ -132,6 +140,7 @@ class ApiClient {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
       'X-Correlation-Id': corr,
+      'traceparent': _generarTraceparent(),
     };
     if (idempotencyKey != null && idempotencyKey.isNotEmpty) {
       headers['Idempotency-Key'] = idempotencyKey;

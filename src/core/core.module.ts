@@ -12,6 +12,8 @@ import { WinstonPhysicalLoggerService } from './logger/winston-logger.service';
 import { TraceContextService } from './tracing/trace-context.service';
 import { HealthController } from './health/health.controller';
 import { SesionSupabaseService } from './auth/sesion-supabase.service';
+import { SreMetricsService } from './observability/sre-metrics.service';
+import { SreMetricsMiddleware } from './observability/sre-metrics.middleware';
 
 @Module({
   imports: [
@@ -26,7 +28,20 @@ import { SesionSupabaseService } from './auth/sesion-supabase.service';
     ]),
   ],
   controllers: [HealthController],
-  providers: [WinstonPhysicalLoggerService, TraceContextService, SesionSupabaseService],
-  exports: [TypeOrmModule, WinstonPhysicalLoggerService, TraceContextService, SesionSupabaseService],
+  providers: [
+    WinstonPhysicalLoggerService,
+    TraceContextService,
+    SesionSupabaseService,
+    SreMetricsService,
+    SreMetricsMiddleware,
+  ],
+  exports: [
+    TypeOrmModule,
+    WinstonPhysicalLoggerService,
+    TraceContextService,
+    SesionSupabaseService,
+    SreMetricsService,
+    SreMetricsMiddleware,
+  ],
 })
 export class CoreModule {}

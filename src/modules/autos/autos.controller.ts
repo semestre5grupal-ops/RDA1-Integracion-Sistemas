@@ -111,25 +111,29 @@ export class AutosController {
 
   // 7. Cancelación y Compensación Saga LIFO con Reembolso 100%
   @Post('orders/:orderId/cancel')
+  @UseGuards(SupabaseAuthGuard)
+  @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Cancelar una orden de renta (Compensación Saga LIFO con Reembolso 100%)' })
   @ApiHeader({ name: 'Idempotency-Key', required: true })
   cancelOrder(
     @Param('orderId') orderId: string,
     @Headers('Idempotency-Key') idempotencyKey: string,
-    @Body() cancelData: CancelAutoOrderDto
+    @Body() cancelData: CancelAutoOrderDto,
   ) {
     return this.autosService.cancelOrder(orderId, cancelData, idempotencyKey);
   }
 
   @Post('reservas/:orderId/cancel')
+  @UseGuards(SupabaseAuthGuard)
+  @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Cancelar una reserva de auto (Alias v2 para orquestador Saga)' })
   @ApiHeader({ name: 'Idempotency-Key', required: true })
   cancelReserva(
     @Param('orderId') orderId: string,
     @Headers('Idempotency-Key') idempotencyKey: string,
-    @Body() cancelData: CancelAutoOrderDto
+    @Body() cancelData: CancelAutoOrderDto,
   ) {
     return this.autosService.cancelOrder(orderId, cancelData, idempotencyKey);
   }

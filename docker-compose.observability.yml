@@ -1,0 +1,52 @@
+# ==============================================================================
+# docker-compose.observability.yml
+# Stack de Observabilidad RDA3 — Semana 10 (Jaeger + Prometheus + Grafana)
+# Uso: docker compose -f docker-compose.observability.yml up -d
+# ==============================================================================
+name: booking-observability
+
+services:
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    container_name: booking_jaeger
+    restart: unless-stopped
+    ports:
+      - '16686:16686'  # Jaeger Web UI (http://localhost:16686)
+      - '4318:4318'    # Receptor OTLP HTTP (http://localhost:4318/v1/traces)
+      - '4317:4317'    # Receptor OTLP gRPC
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+    networks:
+      - booking_obs_net
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: booking_prometheus
+    restart: unless-stopped
+    ports:
+      - '9090:9090'    # Prometheus UI (http://localhost:9090)
+    volumes:
+      - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    networks:
+      - booking_obs_net
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: booking_grafana
+    restart: unless-stopped
+    ports:
+      - '3001:3000'    # Grafana UI (http://localhost:3001)
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-booking_obs_admin}
+    depends_on:
+      - prometheus
+      - jaeger
+    networks:
+      - booking_obs_net
+
+networks:
+  booking_obs_net:
+    driver: bridge

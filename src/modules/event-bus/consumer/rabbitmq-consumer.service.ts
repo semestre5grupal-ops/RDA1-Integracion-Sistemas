@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { RabbitMqEventBusService } from '../rabbitmq/rabbitmq-event-bus.service';
 import { EventConsumerIdempotencyService } from './event-consumer-idempotency.service';
 import { WinstonPhysicalLoggerService } from '../../../core/logger/winston-logger.service';
+import { runWithExtractedTraceContext } from '../../../core/tracing/otel-spans';
 
 export interface ProcessEventResult<T = any> {
   processed: boolean;
@@ -53,7 +54,21 @@ export class RabbitMqConsumerService implements OnModuleInit {
     }
 
     try {
-      const result = await handler(event?.data || event?.payload || event);
+      const traceHeaders: Record<string, any> = {
+        ...(event?.headers || {}),
+        ...(event?.traceparent ? { traceparent: event.traceparent } : {}),
+      };
+      const result = await runWithExtractedTraceContext(
+        traceHeaders,
+        'broker_consumir_evento',
+        {
+          'booking.correlation_id': event?.correlationid || event?.correlation_id || '',
+          'messaging.system': 'rabbitmq',
+          'messaging.operation': 'process',
+          'messaging.destination': event?.routing_key || event?.type || 'booking.events',
+        },
+        () => handler(event?.data || event?.payload || event),
+      );
       if (eventId) {
         this.idempotencyService.markProcessed(eventId, {
           tipo: event?.type,

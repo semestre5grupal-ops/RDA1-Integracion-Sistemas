@@ -25,6 +25,10 @@ void main() {
     expect(res.statusCode, 200);
     expect(capturedHeaders['Authorization'], 'Bearer jwt-token-valido');
     expect(capturedHeaders['X-Correlation-Id'], startsWith('corr-app-'));
+    expect(
+      capturedHeaders['traceparent'],
+      matches(RegExp(r'^00-[0-9a-f]{32}-[0-9a-f]{16}-01$')),
+    );
   });
 
   test('ApiClient reintenta 1 vez con refresh_token ante HTTP 401 y purga sesión si falla', () async {

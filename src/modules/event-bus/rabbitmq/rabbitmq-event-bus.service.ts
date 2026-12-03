@@ -2,6 +2,8 @@ import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/commo
 import * as amqp from 'amqplib';
 import { WinstonPhysicalLoggerService } from '../../../core/logger/winston-logger.service';
 import { TraceContextService } from '../../../core/tracing/trace-context.service';
+import { injectOtelTraceHeaders, withManualSpan } from '../../../core/tracing/otel-spans';
+import { SpanKind } from '@opentelemetry/api';
 
 @Injectable()
 export class RabbitMqEventBusService implements OnModuleInit, OnModuleDestroy {
@@ -135,25 +137,47 @@ export class RabbitMqEventBusService implements OnModuleInit, OnModuleDestroy {
     }));
 
     if (this.isConnected && this.channel) {
-      try {
-        const sent = this.channel.publish(this.EXCHANGE_NAME, routingKey, messageBuffer, {
-          persistent: true,
-          correlationId: event.correlationid,
-          headers: {
-            correlationid: event.correlationid,
-            'x-correlation-id': event.correlationid,
-            traceparent: event.traceparent,
-            node_id: event.node_id,
+      return withManualSpan(
+        'broker_publicar_evento',
+        {
+          kind: SpanKind.PRODUCER,
+          attributes: {
+            'booking.correlation_id': event.correlationid,
+            'messaging.system': 'rabbitmq',
+            'messaging.destination': this.EXCHANGE_NAME,
+            'messaging.destination_kind': 'topic',
+            'messaging.rabbitmq.routing_key': routingKey,
           },
-        });
-        this.winstonLogger.logAudit('RABBITMQ_EVENTO_PUBLICADO', {
-          routing_key: routingKey,
-          exchange: this.EXCHANGE_NAME,
-        });
-        return sent;
-      } catch (err) {
-        this.logger.warn(`Fallo al publicar en RabbitMQ: ${err.message}. Guardando en log físico.`);
-      }
+        },
+        async () => {
+          try {
+            const amqpHeaders: Record<string, string> = {
+              correlationid: event.correlationid,
+              'x-correlation-id': event.correlationid,
+              traceparent: event.traceparent,
+              node_id: event.node_id,
+            };
+            injectOtelTraceHeaders(amqpHeaders);
+            // Preservar traceparent del CloudEvent si el SDK OTel está en modo no-op
+            if (!amqpHeaders.traceparent) {
+              amqpHeaders.traceparent = event.traceparent;
+            }
+            const sent = this.channel.publish(this.EXCHANGE_NAME, routingKey, messageBuffer, {
+              persistent: true,
+              correlationId: event.correlationid,
+              headers: amqpHeaders,
+            });
+            this.winstonLogger.logAudit('RABBITMQ_EVENTO_PUBLICADO', {
+              routing_key: routingKey,
+              exchange: this.EXCHANGE_NAME,
+            });
+            return sent;
+          } catch (err) {
+            this.logger.warn(`Fallo al publicar en RabbitMQ: ${err.message}. Guardando en log físico.`);
+            return false;
+          }
+        },
+      );
     }
 
     // Fallback de observabilidad si el broker externo no está encendido o EVENT_BUS_MODE=memory
