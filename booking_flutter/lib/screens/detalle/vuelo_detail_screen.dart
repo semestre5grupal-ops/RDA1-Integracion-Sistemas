@@ -17,37 +17,9 @@ import '../../utils/destinos_catalog.dart';
 import '../../widgets/auth_guard_dialog.dart';
 import '../../widgets/vuelo_passengers_sheet.dart';
 import '../reservas/voucher_qr_screen.dart';
-import '../../utils/cedula_ecuador.dart';
+import '../../widgets/formulario_pasajero_vuelo.dart';
 import '../../widgets/modal_bloqueo_cupo.dart';
 
-class _PassengerFormControllers {
-  final String passengerType; // ADULT, YOUTH, CHILD, INFANT
-  final String label;
-  final TextEditingController firstName = TextEditingController();
-  final TextEditingController lastName = TextEditingController();
-  String docType = 'CEDULA';
-  // Contrato v2 (PassengerItem): nacionalidad ISO alfa-2 y género M / F / X obligatorios.
-  String nationality = 'EC';
-  String gender = '';
-  final TextEditingController docNumber = TextEditingController();
-  final TextEditingController birthDate = TextEditingController();
-
-  _PassengerFormControllers({required this.passengerType, required this.label});
-
-  void dispose() {
-    firstName.dispose();
-    lastName.dispose();
-    docNumber.dispose();
-    birthDate.dispose();
-  }
-}
-
-/// Nacionalidades frecuentes (ISO alfa-2, como pide el contrato de vuelos v2).
-const Map<String, String> _nacionalidades = {
-  'EC': 'Ecuador', 'CO': 'Colombia', 'PE': 'Perú', 'VE': 'Venezuela', 'AR': 'Argentina',
-  'CL': 'Chile', 'BO': 'Bolivia', 'MX': 'México', 'US': 'Estados Unidos', 'ES': 'España',
-  'BR': 'Brasil', 'CA': 'Canadá', 'FR': 'Francia', 'DE': 'Alemania', 'IT': 'Italia', 'GB': 'Reino Unido',
-};
 
 class VueloDetailScreen extends StatefulWidget {
   final Vuelo oferta;
@@ -124,9 +96,8 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
       ];
 
   // Pasajeros & Contacto
-  late List<_PassengerFormControllers> _paxControllers;
-  late TextEditingController _contactEmailCtrl;
-  late TextEditingController _contactPhoneCtrl;
+  late List<PasajeroForm> _pasajeros;
+  Map<String, String> _errores = {};
   final TextEditingController _cardNumCtrl = TextEditingController(text: '4532 8900 1234 5678');
   final TextEditingController _cardExpCtrl = TextEditingController(text: '09/29');
   final TextEditingController _cardCvvCtrl = TextEditingController(text: '842');
@@ -148,35 +119,20 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
     final auth = Provider.of<AuthProvider>(context, listen: false);
     final user = auth.user;
     _tokenAlAbrir = auth.token;
-    _contactEmailCtrl = TextEditingController(text: user?.email ?? '');
-    _contactPhoneCtrl = TextEditingController(text: user?.telefono.isNotEmpty == true ? user!.telefono : '+593990000000');
-
-    _paxControllers = [];
-    for (int i = 0; i < _pax.adults; i++) {
-      final c = _PassengerFormControllers(passengerType: 'ADULT', label: 'Adulto ${i + 1} (15+ años)');
-      if (i == 0 && user != null) {
-        c.firstName.text = user.nombre;
-        c.lastName.text = user.apellido;
-        c.docNumber.text = user.cedula;
-        c.docType = user.tipoDocumento == 'PASAPORTE' ? 'PASSPORT' : 'CEDULA';
-      }
-      c.birthDate.text = '1994-05-15';
-      _paxControllers.add(c);
+    _pasajeros = pasajerosDesdeDesglose(adults: _pax.adults, youths: _pax.youths, children: _pax.children, infants: _pax.infants);
+    // Datos de la cuenta: el titular con su nombre y documento; el contacto se propone a todos.
+    final (paisTel, telLocal) = separarTelefono(user?.telefono ?? '');
+    for (final p in _pasajeros) {
+      p.email = user?.email ?? '';
+      p.phoneCountry = paisTel;
+      p.phone = telLocal;
     }
-    for (int i = 0; i < _pax.youths; i++) {
-      final c = _PassengerFormControllers(passengerType: 'YOUTH', label: 'Joven ${i + 1} (12-14 años)');
-      c.birthDate.text = '2013-04-10';
-      _paxControllers.add(c);
-    }
-    for (int i = 0; i < _pax.children; i++) {
-      final c = _PassengerFormControllers(passengerType: 'CHILD', label: 'Niño ${i + 1} (2-11 años)');
-      c.birthDate.text = '2019-06-20';
-      _paxControllers.add(c);
-    }
-    for (int i = 0; i < _pax.infants; i++) {
-      final c = _PassengerFormControllers(passengerType: 'INFANT', label: 'Bebé ${i + 1} (<2 años)');
-      c.birthDate.text = '2025-03-01';
-      _paxControllers.add(c);
+    if (user != null && _pasajeros.isNotEmpty) {
+      final t = _pasajeros.first;
+      t.firstName = limpiarNombre(user.nombre);
+      t.lastName = limpiarNombre(user.apellido);
+      t.documentType = user.tipoDocumento == 'PASAPORTE' ? 'PASSPORT' : 'NATIONAL_ID';
+      t.documentNumber = user.cedula.trim().toUpperCase();
     }
   }
 
@@ -185,11 +141,6 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
     if (_holdId != null && !_bookingCompleted) {
       BookingServices.liberarHoldVuelo(_holdId!, token: _tokenAlAbrir);
     }
-    for (final c in _paxControllers) {
-      c.dispose();
-    }
-    _contactEmailCtrl.dispose();
-    _contactPhoneCtrl.dispose();
     _cardNumCtrl.dispose();
     _cardExpCtrl.dispose();
     _cardCvvCtrl.dispose();
@@ -207,10 +158,25 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
     return sum > 0 ? sum : _activeOffer.totalPrice;
   }
 
-  bool get _esInternacional => DestinosCatalog.esViajeInternacional(_activeOffer.origen, _activeOffer.destino);
+  List<VueloSegment> get _todosLosTramos => [for (final it in _activeOffer.itineraries) ...it.segments];
 
-  /// Módulo 10 compartido (utils/cedula_ecuador.dart).
-  bool _validarCedulaEC(String c) => cedulaValida(c);
+  /// Internacional si algún tramo (ida o regreso) sale o llega fuera de Ecuador: exige pasaporte.
+  bool get _esInternacional => _todosLosTramos.isEmpty
+      ? DestinosCatalog.esViajeInternacional(_activeOffer.origen, _activeOffer.destino)
+      : esViajeInternacional(_todosLosTramos.map((t) => (t.originIata, t.destinationIata)));
+
+  DateTime _fechaDe(String iso, DateTime porDefecto) => DateTime.tryParse(extraerFechaIso(iso)) ?? porDefecto;
+  DateTime get _fechaViaje => _todosLosTramos.isEmpty
+      ? (DateTime.tryParse(_activeOffer.fechaSalida) ?? DateTime.now())
+      : _fechaDe(_todosLosTramos.first.departureAt, DateTime.now());
+  DateTime get _fechaUltimoVuelo => _todosLosTramos.isEmpty ? _fechaViaje : _fechaDe(_todosLosTramos.last.arrivalAt, _fechaViaje);
+
+  Map<String, String> _validar() => validarPasajeros(
+        _pasajeros,
+        fechaViaje: _fechaViaje,
+        fechaUltimoVuelo: _fechaUltimoVuelo,
+        internacional: _esInternacional,
+      );
 
   Future<void> _crearHoldYCargarAsientos() async {
     final auth = Provider.of<AuthProvider>(context, listen: false);
@@ -285,40 +251,15 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
   }
 
   Future<void> _confirmarReservaFinal() async {
-    for (final p in _paxControllers) {
-      if (p.firstName.text.trim().length < 2 || p.lastName.text.trim().length < 2) {
-        setState(() => _errorMsg = 'Completa nombre y apellido válido para ${p.label}.');
-        return;
-      }
-      final doc = p.docNumber.text.trim();
-      if (_esInternacional || p.docType == 'PASSPORT') {
-        if (doc.length < 6) {
-          setState(() => _errorMsg = 'El pasaporte de ${p.label} debe tener al menos 6 caracteres.');
-          return;
-        }
-      } else if (p.docType == 'CEDULA') {
-        if (!_validarCedulaEC(doc)) {
-          setState(() => _errorMsg = 'La cédula ecuatoriana de ${p.label} no es válida (dígito verificador).');
-          return;
-        }
-      } else if (doc.length < 5) {
-        setState(() => _errorMsg = 'Ingresa un documento válido para ${p.label}.');
-        return;
-      }
-      if (p.gender.isEmpty) {
-        setState(() => _errorMsg = 'Selecciona el género de ${p.label}.');
-        return;
-      }
-    }
-    if (!RegExp(r'^\+?\d{7,15}$').hasMatch(_contactPhoneCtrl.text.replaceAll(RegExp(r'[\s().-]'), ''))) {
-      setState(() => _errorMsg = 'Ingresa un teléfono de contacto válido (ej. +593990000000).');
+    final errores = _validar();
+    if (errores.isNotEmpty) {
+      setState(() {
+        _errores = errores;
+        _errorMsg = errores['general'] ?? 'Revisa los campos marcados en rojo de los pasajeros.';
+      });
       return;
     }
-
-    if (!_contactEmailCtrl.text.contains('@')) {
-      setState(() => _errorMsg = 'Ingresa un correo de contacto válido.');
-      return;
-    }
+    _errores = {};
 
     Telemetria.registrar('payment_started', 'vuelos');
     setState(() {
@@ -365,21 +306,7 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
       final payload = cuerpoReservaVueloV2(
         holdId: _holdId!,
         asientosPorTramo: {for (final e in _elegidos.entries) if (e.value.isNotEmpty) e.key: e.value.toList()},
-        email: _contactEmailCtrl.text,
-        telefono: _contactPhoneCtrl.text,
-        pasajeros: [
-          for (final p in _paxControllers)
-            PasajeroVuelo(
-              tipo: p.passengerType,
-              nombres: p.firstName.text,
-              apellidos: p.lastName.text,
-              tipoDocumento: _esInternacional ? 'PASSPORT' : p.docType,
-              numeroDocumento: p.docNumber.text,
-              nacionalidad: p.nationality,
-              fechaNacimiento: p.birthDate.text,
-              genero: p.gender,
-            ),
-        ],
+        pasajeros: _pasajeros,
       );
 
       final claveReserva = _claveCompra.idempotencia(_holdId!);
@@ -679,105 +606,21 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
               ),
               const SizedBox(height: 12),
 
-              // Formulario de Pasajeros
-              ..._paxControllers.map((p) => Card(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(p.label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: BookingColors.primaryBlue)),
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: p.firstName,
-                                  decoration: const InputDecoration(labelText: 'Nombres*', border: OutlineInputBorder(), isDense: true),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: TextField(
-                                  controller: p.lastName,
-                                  decoration: const InputDecoration(labelText: 'Apellidos*', border: OutlineInputBorder(), isDense: true),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Expanded(
-                                flex: 2,
-                                child: DropdownButtonFormField<String>(
-                                  value: _esInternacional ? 'PASSPORT' : p.docType,
-                                  decoration: const InputDecoration(labelText: 'Tipo Doc.', border: OutlineInputBorder(), isDense: true),
-                                  items: [
-                                    if (!_esInternacional) const DropdownMenuItem(value: 'CEDULA', child: Text('Cédula EC')),
-                                    const DropdownMenuItem(value: 'PASSPORT', child: Text('Pasaporte')),
-                                    if (!_esInternacional) const DropdownMenuItem(value: 'ID_CARD', child: Text('Otro ID')),
-                                  ],
-                                  onChanged: (v) {
-                                    if (v != null) setState(() => p.docType = v);
-                                  },
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                flex: 3,
-                                child: TextField(
-                                  controller: p.docNumber,
-                                  decoration: const InputDecoration(labelText: 'Número documento*', border: OutlineInputBorder(), isDense: true),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          TextField(
-                            controller: p.birthDate,
-                            decoration: const InputDecoration(labelText: 'Fecha nacimiento (AAAA-MM-DD)*', border: OutlineInputBorder(), isDense: true),
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: DropdownButtonFormField<String>(
-                                  value: p.nationality,
-                                  isExpanded: true,
-                                  decoration: const InputDecoration(labelText: 'Nacionalidad*', border: OutlineInputBorder(), isDense: true),
-                                  items: [
-                                    for (final n in _nacionalidades.entries) DropdownMenuItem(value: n.key, child: Text(n.value, overflow: TextOverflow.ellipsis)),
-                                  ],
-                                  onChanged: (v) {
-                                    if (v != null) setState(() => p.nationality = v);
-                                  },
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: DropdownButtonFormField<String>(
-                                  value: p.gender.isEmpty ? null : p.gender,
-                                  isExpanded: true,
-                                  hint: const Text('Elegir'),
-                                  decoration: const InputDecoration(labelText: 'Género*', border: OutlineInputBorder(), isDense: true),
-                                  items: const [
-                                    DropdownMenuItem(value: 'F', child: Text('Femenino')),
-                                    DropdownMenuItem(value: 'M', child: Text('Masculino')),
-                                    DropdownMenuItem(value: 'X', child: Text('Otro')),
-                                  ],
-                                  onChanged: (v) {
-                                    if (v != null) setState(() => p.gender = v);
-                                  },
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  )),
+              // Formulario de pasajeros (mismos campos y reglas que la web).
+              for (var i = 0; i < _pasajeros.length; i++)
+                FormularioPasajeroVuelo(
+                  indice: i,
+                  pasajero: _pasajeros[i],
+                  todos: _pasajeros,
+                  errores: _errores,
+                  internacional: _esInternacional,
+                  fechaViaje: _fechaViaje,
+                  fechaUltimoVuelo: _fechaUltimoVuelo,
+                  // Tras el primer intento, los errores se corrigen en vivo.
+                  onCambio: () {
+                    if (_errores.isNotEmpty) setState(() => _errores = _validar());
+                  },
+                ),
 
               // Contacto y Pago
               Card(
@@ -786,27 +629,13 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Contacto y pago', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                      const Text('Pago', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                       const SizedBox(height: 10),
-                      TextField(
-                        controller: _contactEmailCtrl,
-                        keyboardType: TextInputType.emailAddress,
-                        decoration: const InputDecoration(labelText: 'Correo electrónico para e-ticket*', border: OutlineInputBorder(), isDense: true),
-                      ),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: _contactPhoneCtrl,
-                        keyboardType: TextInputType.phone,
-                        decoration: const InputDecoration(labelText: 'Teléfono E.164 (ej. +593990000000)*', border: OutlineInputBorder(), isDense: true),
-                      ),
-                      const SizedBox(height: 12),
                       FormularioTarjeta(
                         numero: _cardNumCtrl,
                         vencimiento: _cardExpCtrl,
                         cvv: _cardCvvCtrl,
-                        titularInicial: _paxControllers.isNotEmpty
-                            ? '${_paxControllers.first.firstName.text} ${_paxControllers.first.lastName.text}'.trim()
-                            : '',
+                        titularInicial: _pasajeros.isNotEmpty ? '${_pasajeros.first.firstName} ${_pasajeros.first.lastName}'.trim() : '',
                       ),
                     ],
                   ),
