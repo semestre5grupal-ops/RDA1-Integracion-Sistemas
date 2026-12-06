@@ -11,6 +11,7 @@ import '../../offline/cola_reservas.dart';
 import '../../services/telemetria.dart';
 import '../../utils/clave_compra.dart';
 import '../../utils/mapa_asientos.dart';
+import '../../utils/reserva_vuelo_v2.dart';
 import '../../widgets/mapa_asientos_view.dart';
 import '../../utils/destinos_catalog.dart';
 import '../../widgets/auth_guard_dialog.dart';
@@ -25,6 +26,9 @@ class _PassengerFormControllers {
   final TextEditingController firstName = TextEditingController();
   final TextEditingController lastName = TextEditingController();
   String docType = 'CEDULA';
+  // Contrato v2 (PassengerItem): nacionalidad ISO alfa-2 y género M / F / X obligatorios.
+  String nationality = 'EC';
+  String gender = '';
   final TextEditingController docNumber = TextEditingController();
   final TextEditingController birthDate = TextEditingController();
 
@@ -37,6 +41,13 @@ class _PassengerFormControllers {
     birthDate.dispose();
   }
 }
+
+/// Nacionalidades frecuentes (ISO alfa-2, como pide el contrato de vuelos v2).
+const Map<String, String> _nacionalidades = {
+  'EC': 'Ecuador', 'CO': 'Colombia', 'PE': 'Perú', 'VE': 'Venezuela', 'AR': 'Argentina',
+  'CL': 'Chile', 'BO': 'Bolivia', 'MX': 'México', 'US': 'Estados Unidos', 'ES': 'España',
+  'BR': 'Brasil', 'CA': 'Canadá', 'FR': 'Francia', 'DE': 'Alemania', 'IT': 'Italia', 'GB': 'Reino Unido',
+};
 
 class VueloDetailScreen extends StatefulWidget {
   final Vuelo oferta;
@@ -74,9 +85,43 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
   String? _holdExpiresAt;
   bool _bookingCompleted = false;
 
-  // Mapa de asientos
-  MapaAsientos _mapa = const MapaAsientos('', []);
-  final Set<String> _selectedSeatNumbers = {};
+  // Mapa de asientos, uno por tramo (ida, regreso y escalas): cada tramo tiene su avión.
+  final Map<String, MapaAsientos> _mapas = {};
+  final Map<String, Set<String>> _elegidos = {};
+  int _tramo = 0;
+
+  List<({String segmentId, String etiqueta})> get _tramos {
+    final out = <({String segmentId, String etiqueta})>[];
+    final its = _activeOffer.itineraries;
+    for (var i = 0; i < its.length; i++) {
+      final segs = its[i].segments.where((s) => s.segmentId.isNotEmpty).toList();
+      final base = its.length == 1 ? 'Ida' : (i == 0 ? 'Ida' : (i == 1 ? 'Regreso' : 'Tramo ${i + 1}'));
+      for (var k = 0; k < segs.length; k++) {
+        final s = segs[k];
+        final escala = segs.length > 1 ? ' ${k + 1}' : '';
+        out.add((segmentId: s.segmentId, etiqueta: '$base$escala · ${s.originIata} → ${s.destinationIata}'));
+      }
+    }
+    return out;
+  }
+
+  String get _segActual {
+    final t = _tramos;
+    if (t.isEmpty) return '';
+    return t[_tramo.clamp(0, t.length - 1)].segmentId;
+  }
+
+  String? _tokenAlAbrir; // para soltar el hold al cerrar (en dispose ya no hay contexto)
+  String? get _tokenSesion => Provider.of<AuthProvider>(context, listen: false).token;
+
+  MapaAsientos get _mapa => _mapas[_segActual] ?? const MapaAsientos('', []);
+  Set<String> get _selectedSeatNumbers => _elegidos.putIfAbsent(_segActual, () => <String>{});
+
+  /// Asientos elegidos de todos los tramos, en el formato de seat-locks y assignedSeats.
+  List<Map<String, String>> get _asientosTodos => [
+        for (final e in _elegidos.entries)
+          for (final n in e.value) {'segmentId': e.key, 'seatNumber': n},
+      ];
 
   // Pasajeros & Contacto
   late List<_PassengerFormControllers> _paxControllers;
@@ -102,6 +147,7 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
 
     final auth = Provider.of<AuthProvider>(context, listen: false);
     final user = auth.user;
+    _tokenAlAbrir = auth.token;
     _contactEmailCtrl = TextEditingController(text: user?.email ?? '');
     _contactPhoneCtrl = TextEditingController(text: user?.telefono.isNotEmpty == true ? user!.telefono : '+593990000000');
 
@@ -137,7 +183,7 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
   @override
   void dispose() {
     if (_holdId != null && !_bookingCompleted) {
-      BookingServices.liberarHoldVuelo(_holdId!);
+      BookingServices.liberarHoldVuelo(_holdId!, token: _tokenAlAbrir);
     }
     for (final c in _paxControllers) {
       c.dispose();
@@ -213,21 +259,27 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
     }
   }
 
-  /// Mapa de asientos de la cabina pagada (contrato v2: cabins → rows → seats).
+  /// Mapas de asientos de la cabina pagada, uno por tramo (contrato v2: cabins → rows → seats).
   Future<void> _cargarMapaAsientos() async {
-    final seg = _activeOffer.primerSegmento;
-    if (seg == null || seg.segmentId.isEmpty) {
+    final tramos = _tramos;
+    if (tramos.isEmpty) {
       if (mounted) setState(() => _loadingSeats = false);
       return;
     }
     if (mounted) setState(() => _loadingSeats = true);
-    final seatRes = await BookingServices.obtenerMapaAsientos(_activeOffer.offerId, seg.segmentId, holdId: _holdId);
+    final respuestas = await Future.wait(tramos.map(
+      (t) => BookingServices.obtenerMapaAsientos(_activeOffer.offerId, t.segmentId, holdId: _holdId, token: _tokenSesion),
+    ));
     if (!mounted) return;
     setState(() {
-      _mapa = leerMapaAsientos(seatRes, cabinClass: _activeOption.cabinClass);
-      // Si algún asiento elegido ya no está libre, se quita de la selección.
-      final libres = {for (final f in _mapa.filas) for (final a in f.asientos) if (a.libre) a.numero};
-      _selectedSeatNumbers.removeWhere((n) => !libres.contains(n));
+      for (var i = 0; i < tramos.length; i++) {
+        final seg = tramos[i].segmentId;
+        final mapa = leerMapaAsientos(respuestas[i], cabinClass: _activeOption.cabinClass);
+        _mapas[seg] = mapa;
+        // Si algún asiento elegido ya no está libre, se quita de la selección.
+        final libres = {for (final f in mapa.filas) for (final a in f.asientos) if (a.libre) a.numero};
+        _elegidos[seg]?.removeWhere((n) => !libres.contains(n));
+      }
       _loadingSeats = false;
     });
   }
@@ -253,6 +305,14 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
         setState(() => _errorMsg = 'Ingresa un documento válido para ${p.label}.');
         return;
       }
+      if (p.gender.isEmpty) {
+        setState(() => _errorMsg = 'Selecciona el género de ${p.label}.');
+        return;
+      }
+    }
+    if (!RegExp(r'^\+?\d{7,15}$').hasMatch(_contactPhoneCtrl.text.replaceAll(RegExp(r'[\s().-]'), ''))) {
+      setState(() => _errorMsg = 'Ingresa un teléfono de contacto válido (ej. +593990000000).');
+      return;
     }
 
     if (!_contactEmailCtrl.text.contains('@')) {
@@ -268,16 +328,16 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
 
     try {
       final token = Provider.of<AuthProvider>(context, listen: false).token;
-      final segId = _activeOffer.primerSegmento?.segmentId ?? 'SEG-1';
 
-      if (_selectedSeatNumbers.isNotEmpty && _holdId != null) {
-        final seatsPayload = _selectedSeatNumbers.map((seatNum) => {'segmentId': segId, 'seatNumber': seatNum}).toList();
+      if (_asientosTodos.isNotEmpty && _holdId != null) {
+        final seatsPayload = _asientosTodos;
         try {
           final lock = await BookingServices.bloquearAsientos(
             _activeOffer.offerId,
             _holdId!,
             seatsPayload,
             expiresAt: _holdExpiresAt,
+            token: token,
           );
           // Si la aerolínea apartó el asiento, Booking rehace el bloqueo con un hold nuevo:
           // la compra debe ir con ese hold (con el viejo el servidor responde 410 RELEASED).
@@ -302,40 +362,25 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
         }
       }
 
-      final payload = <String, dynamic>{
-        'holdId': _holdId,
-        'offerId': _activeOffer.offerId,
-        'passengers': () {
-          // Asientos elegidos, en orden, para los pasajeros que ocupan asiento (los
-          // infantes van en brazos). Sin esto la aerolínea no registraba el asiento.
-          final conAsiento = _paxControllers.where((p) => p.passengerType != 'INFANT').length;
-          final reparto = asientosPorPasajero(_selectedSeatNumbers.toList(), conAsiento, segId);
-          var i = 0;
-          return _paxControllers.map((p) {
-            final asientos = p.passengerType == 'INFANT' ? const <Map<String, String>>[] : reparto[i++];
-            return {
-              'type': p.passengerType,
-              'firstName': p.firstName.text.trim(),
-              'lastName': p.lastName.text.trim(),
-              'documentType': p.docType,
-              'documentNumber': p.docNumber.text.trim(),
-              'birthDate': p.birthDate.text.trim(),
-              if (asientos.isNotEmpty) 'assignedSeats': asientos,
-            };
-          }).toList();
-        }(),
-        'contact': {
-          'email': _contactEmailCtrl.text.trim(),
-          'phone': _contactPhoneCtrl.text.trim(),
-        },
-        'payment': {
-          'method': 'CARD',
-          'currency': _activeOffer.currency,
-          // Dos decimales exactos: el servidor cobra el precio congelado del hold, este
-          // monto es solo de referencia y no debe llevar restos de coma flotante.
-          'amount': double.parse(_computedTotal.toStringAsFixed(2)),
-        },
-      };
+      final payload = cuerpoReservaVueloV2(
+        holdId: _holdId!,
+        asientosPorTramo: {for (final e in _elegidos.entries) if (e.value.isNotEmpty) e.key: e.value.toList()},
+        email: _contactEmailCtrl.text,
+        telefono: _contactPhoneCtrl.text,
+        pasajeros: [
+          for (final p in _paxControllers)
+            PasajeroVuelo(
+              tipo: p.passengerType,
+              nombres: p.firstName.text,
+              apellidos: p.lastName.text,
+              tipoDocumento: _esInternacional ? 'PASSPORT' : p.docType,
+              numeroDocumento: p.docNumber.text,
+              nacionalidad: p.nationality,
+              fechaNacimiento: p.birthDate.text,
+              genero: p.gender,
+            ),
+        ],
+      );
 
       final claveReserva = _claveCompra.idempotencia(_holdId!);
       final Map<String, dynamic> resData;
@@ -399,7 +444,7 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
       if (mounted) {
         setState(() {
           _submittingBooking = false;
-          _errorMsg = e is ApiException ? e.userMessageConCodigo : 'No se pudo emitir la reserva de vuelo: $e';
+          _errorMsg = e is ApiException ? mensajeFalloReservaVuelo(e) : 'No se pudo emitir la reserva de vuelo: $e';
         });
       }
     }
@@ -579,6 +624,29 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
                               style: const TextStyle(color: BookingColors.actionBlue, fontWeight: FontWeight.bold)),
                         ],
                       ),
+                      if (_tramos.length > 1) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            for (var i = 0; i < _tramos.length; i++)
+                              ChoiceChip(
+                                label: Text(
+                                  '${_tramos[i].etiqueta}  (${_elegidos[_tramos[i].segmentId]?.length ?? 0}/${_pax.seatedTotal})',
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                                selected: i == _tramo,
+                                onSelected: (_) => setState(() => _tramo = i),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Elige tu asiento en cada tramo: cada vuelo es un avión distinto.',
+                          style: TextStyle(fontSize: 11.5, color: BookingColors.textMuted),
+                        ),
+                      ],
                       const SizedBox(height: 8),
                       if (_loadingSeats)
                         const Center(child: Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator()))
@@ -670,6 +738,41 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
                           TextField(
                             controller: p.birthDate,
                             decoration: const InputDecoration(labelText: 'Fecha nacimiento (AAAA-MM-DD)*', border: OutlineInputBorder(), isDense: true),
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: DropdownButtonFormField<String>(
+                                  value: p.nationality,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(labelText: 'Nacionalidad*', border: OutlineInputBorder(), isDense: true),
+                                  items: [
+                                    for (final n in _nacionalidades.entries) DropdownMenuItem(value: n.key, child: Text(n.value, overflow: TextOverflow.ellipsis)),
+                                  ],
+                                  onChanged: (v) {
+                                    if (v != null) setState(() => p.nationality = v);
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: DropdownButtonFormField<String>(
+                                  value: p.gender.isEmpty ? null : p.gender,
+                                  isExpanded: true,
+                                  hint: const Text('Elegir'),
+                                  decoration: const InputDecoration(labelText: 'Género*', border: OutlineInputBorder(), isDense: true),
+                                  items: const [
+                                    DropdownMenuItem(value: 'F', child: Text('Femenino')),
+                                    DropdownMenuItem(value: 'M', child: Text('Masculino')),
+                                    DropdownMenuItem(value: 'X', child: Text('Otro')),
+                                  ],
+                                  onChanged: (v) {
+                                    if (v != null) setState(() => p.gender = v);
+                                  },
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),

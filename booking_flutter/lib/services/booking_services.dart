@@ -434,10 +434,13 @@ class BookingServices {
     throw ApiClient.parseError(res);
   }
 
-  static Future<void> liberarHoldVuelo(String holdId) async {
+  // Hold, mapa y bloqueo de asientos llevan la sesión del cliente, igual que la web:
+  // la aerolínea valida que el hold sea de quien compra (sin token: 403/404 al pagar).
+  static Future<void> liberarHoldVuelo(String holdId, {String? token}) async {
     try {
       await ApiClient.delete(
         '/vuelos/offers/hold/${Uri.encodeComponent(holdId)}',
+        token: token,
         includeFingerprint: true,
       );
     } catch (_) {}
@@ -447,6 +450,7 @@ class BookingServices {
     String offerId,
     String segmentId, {
     String? holdId,
+    String? token,
   }) async {
     try {
       final params = <String, String>{'segmentId': segmentId};
@@ -455,6 +459,7 @@ class BookingServices {
       final res = await ApiClient.get(
         '/vuelos/offers/${Uri.encodeComponent(offerId)}/seatmap',
         queryParams: params,
+        token: token,
         includeFingerprint: true,
       );
       if (res.statusCode == 200) {
@@ -470,6 +475,7 @@ class BookingServices {
     String holdId,
     List<Map<String, String>> seats, {
     String? expiresAt,
+    String? token,
   }) async {
     final body = <String, dynamic>{'holdId': holdId, 'seats': seats};
     if (expiresAt != null) body['expiresAt'] = expiresAt;
@@ -477,6 +483,7 @@ class BookingServices {
     final res = await ApiClient.put(
       '/vuelos/offers/${Uri.encodeComponent(offerId)}/seat-locks',
       body: body,
+      token: token,
       includeFingerprint: true,
     );
     if (res.statusCode == 200 || res.statusCode == 201) {
