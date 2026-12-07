@@ -743,7 +743,14 @@ class BookingServices {
     return lista;
   }
 
-  static Future<List<Reserva>> getMisReservas({String? token, String? email, String? cedula}) async {
+  /// [alAvanzar] recibe la lista combinada cada vez que responde una fuente, para
+  /// mostrar vuelos, alojamientos y atracciones sin esperar a la más lenta (autos ~30 s).
+  static Future<List<Reserva>> getMisReservas({
+    String? token,
+    String? email,
+    String? cedula,
+    void Function(List<Reserva>)? alAvanzar,
+  }) async {
     await _asegurarStorageCargado();
 
     final cleanEmail = (email ?? '').trim().toLowerCase();
@@ -758,9 +765,14 @@ class BookingServices {
       for (final r in _reservasEnMemoria) ...[r.id, if (r.pnr != null && r.pnr!.isNotEmpty) r.pnr!],
     };
     bool esPropia(Map item) {
-      final correo = '${item['email'] ?? item['customer_email'] ?? item['cliente_email'] ?? (item['customer'] is Map ? item['customer']['email'] : '') ?? (item['driver'] is Map ? item['driver']['email'] : '') ?? (item['conductor'] is Map ? item['conductor']['email'] : '') ?? ''}'.trim().toLowerCase();
+      final correo =
+          '${item['email'] ?? item['customer_email'] ?? item['cliente_email'] ?? (item['customer'] is Map ? item['customer']['email'] : '') ?? (item['driver'] is Map ? item['driver']['email'] : '') ?? (item['conductor'] is Map ? item['conductor']['email'] : '') ?? ''}'
+              .trim()
+              .toLowerCase();
       if (cleanEmail.isNotEmpty && correo == cleanEmail) return true;
-      final doc = '${item['document_id'] ?? item['documentId'] ?? item['licencia'] ?? (item['conductor'] is Map ? (item['conductor']['licencia'] ?? item['conductor']['documento']) : '') ?? (item['driver'] is Map ? (item['driver']['license_number'] ?? item['driver']['licencia']) : '') ?? (item['customer'] is Map ? item['customer']['document_id'] : '') ?? ''}'.trim();
+      final doc =
+          '${item['document_id'] ?? item['documentId'] ?? item['licencia'] ?? (item['conductor'] is Map ? (item['conductor']['licencia'] ?? item['conductor']['documento']) : '') ?? (item['driver'] is Map ? (item['driver']['license_number'] ?? item['driver']['licencia']) : '') ?? (item['customer'] is Map ? item['customer']['document_id'] : '') ?? ''}'
+              .trim();
       if (cleanCedula.isNotEmpty && doc == cleanCedula) return true;
       for (final k in ['id', 'pnr', 'codigo_reserva', 'order_id', 'orderId', 'reservation_id', 'booking_code', 'codigo']) {
         final v = item[k]?.toString();
@@ -798,6 +810,51 @@ class BookingServices {
       }
     }
 
+    // Combina reservas de la API y del teléfono sin duplicados, con la regla monotónica
+    // de estado (paridad React): lo cancelado o asistido nunca vuelve a CONFIRMED.
+    List<Reserva> combinar() {
+      final seenKeys = <String>{};
+      final results = <Reserva>[];
+      void addReservaUnica(Reserva r) {
+        final pnrKey = (r.pnr != null && r.pnr!.isNotEmpty) ? r.pnr! : r.id;
+        if (seenKeys.contains(r.id) || seenKeys.contains(pnrKey)) return;
+        seenKeys.add(r.id);
+        seenKeys.add(pnrKey);
+        if (_cancelledKeys.contains(r.id) || _cancelledKeys.contains(pnrKey) || r.esCancelada) {
+          _cancelledKeys.add(r.id);
+          _cancelledKeys.add(pnrKey);
+          results.add(r.copyWithEstado('CANCELLED'));
+        } else if (_checkedInKeys.contains(r.id) || _checkedInKeys.contains(pnrKey) || _estadosAsistidos.contains(r.estado.toUpperCase())) {
+          _checkedInKeys.add(r.id);
+          _checkedInKeys.add(pnrKey);
+          results.add(r.copyWithEstado('CONFIRMADO_ASISTIDO'));
+        } else {
+          results.add(r);
+        }
+      }
+
+      for (final r in apiItems.values) {
+        addReservaUnica(r);
+      }
+      for (final r in _reservasEnMemoria) {
+        // Alojamientos: si el servidor ya respondió, manda él. Una copia local que el
+        // servidor no tiene es de otra cuenta o ya no existe; solo se deja unos minutos
+        // por si la reserva recién hecha todavía se está confirmando con el hotel.
+        if (alojamientosDelServidor &&
+            r.vertical.toLowerCase().contains('alojamiento') &&
+            DateTime.now().difference(r.fechaCreacion) > const Duration(minutes: 15)) {
+          continue;
+        }
+        addReservaUnica(r);
+      }
+      results.sort((a, b) => b.fechaCreacion.compareTo(a.fechaCreacion));
+      return results;
+    }
+
+    void avisar() {
+      if (alAvanzar != null) alAvanzar(combinar());
+    }
+
     await Future.wait([
       // 1. Alojamientos (requiere token JWT)
       () async {
@@ -810,6 +867,7 @@ class BookingServices {
             if (list is List) {
               mergeList(list, 'alojamientos');
               alojamientosDelServidor = true;
+              avisar();
             }
           }
         } catch (_) {}
@@ -823,7 +881,10 @@ class BookingServices {
           if (res.statusCode == 200) {
             final data = jsonDecode(res.body);
             final list = data is List ? data : (data['data'] ?? []);
-            if (list is List) mergeList(list, 'atracciones', soloPropias: true);
+            if (list is List) {
+              mergeList(list, 'atracciones', soloPropias: true);
+              avisar();
+            }
           }
         } catch (_) {}
       }(),
@@ -837,7 +898,10 @@ class BookingServices {
           if (res.statusCode == 200) {
             final data = jsonDecode(res.body);
             final list = data is List ? data : (data['data'] ?? []);
-            if (list is List) mergeList(list, 'autos', soloPropias: true);
+            if (list is List) {
+              mergeList(list, 'autos', soloPropias: true);
+              avisar();
+            }
           }
         } catch (_) {}
       }(),
@@ -853,66 +917,21 @@ class BookingServices {
           if (res.statusCode == 200) {
             final data = jsonDecode(res.body);
             final list = data is List ? data : (data['items'] ?? data['data'] ?? []);
-            if (list is List) mergeList(list, 'vuelos');
+            if (list is List) {
+              mergeList(list, 'vuelos');
+              avisar();
+            }
           }
         } catch (_) {}
       }(),
     ]);
 
-    // Combinar reservas autoritativas de la API y reservas locales (eliminando duplicados)
-    final seenKeys = <String>{};
-    final results = <Reserva>[];
-
-    void addReservaUnica(Reserva r) {
-      final pnrKey = (r.pnr != null && r.pnr!.isNotEmpty) ? r.pnr! : r.id;
-      if (!seenKeys.contains(r.id) && !seenKeys.contains(pnrKey)) {
-        seenKeys.add(r.id);
-        seenKeys.add(pnrKey);
-
-        // Regla Monotónica de Estado (Paridad React):
-        // Si el PNR/ID ya fue cancelado o asistido, NUNCA degradar a CONFIRMED
-        if (_cancelledKeys.contains(r.id) || _cancelledKeys.contains(pnrKey) || r.esCancelada) {
-          _cancelledKeys.add(r.id);
-          _cancelledKeys.add(pnrKey);
-          results.add(r.copyWithEstado('CANCELLED'));
-        } else if (_checkedInKeys.contains(r.id) || _checkedInKeys.contains(pnrKey) || _estadosAsistidos.contains(r.estado.toUpperCase())) {
-          _checkedInKeys.add(r.id);
-          _checkedInKeys.add(pnrKey);
-          results.add(r.copyWithEstado('CONFIRMADO_ASISTIDO'));
-        } else {
-          results.add(r);
-        }
-      }
-    }
-
-    // 1. Reservas de la API
-    for (final r in apiItems.values) {
-      addReservaUnica(r);
-    }
-
-    // 2. Reservas en memoria local (persisten incluso si la API estuviera inaccesible)
-    for (final r in _reservasEnMemoria) {
-      // Alojamientos: si el servidor ya respondió, manda él. Una copia local que el
-      // servidor no tiene es de otra cuenta o ya no existe; solo se deja unos minutos
-      // por si la reserva recién hecha todavía se está confirmando con el hotel.
-      if (alojamientosDelServidor &&
-          r.vertical.toLowerCase().contains('alojamiento') &&
-          DateTime.now().difference(r.fechaCreacion) > const Duration(minutes: 15)) {
-        continue;
-      }
-      addReservaUnica(r);
-    }
+    final results = combinar();
 
     // 3. Sondeo reactivo en tiempo real al endpoint de auditoría /reservas/:pnr/estado
     // para todas las reservas de atracciones y autos que aún no figuren como asistidas o canceladas.
     // Esto detecta al instante cuando el socio confirma asistencia en su portal!
-    final activas = results.where((r) =>
-        !r.esCancelada &&
-        !r.esAsistido &&
-        r.pnr != null &&
-        r.pnr!.isNotEmpty &&
-        r.pnr != 'ATRAC' &&
-        r.pnr != 'AUTO').toList();
+    final activas = results.where((r) => !r.esCancelada && !r.esAsistido && r.pnr != null && r.pnr!.isNotEmpty && r.pnr != 'ATRAC' && r.pnr != 'AUTO').toList();
 
     if (activas.isNotEmpty) {
       await Future.wait(
@@ -940,6 +959,37 @@ class BookingServices {
 
     results.sort((a, b) => b.fechaCreacion.compareTo(a.fechaCreacion));
     return results;
+  }
+
+  /// Números de vuelo por reserva (AC1401, AC1402…). La lista de reservas de vuelos no
+  /// los trae: se leen del detalle de cada una, en paralelo y una sola vez por sesión.
+  static final Map<String, List<String>> _numerosVuelo = {};
+
+  static Future<Map<String, List<String>>> numerosDeVuelo(Iterable<Reserva> reservas, {String? token}) async {
+    final pendientes = reservas.where((r) => r.vertical.toLowerCase().contains('vuelo') && !_numerosVuelo.containsKey(r.id)).toList();
+    const tanda = 6;
+    for (var i = 0; i < pendientes.length; i += tanda) {
+      await Future.wait(pendientes.skip(i).take(tanda).map((r) async {
+        try {
+          final det = await getVueloBookingDetalle(r.id, token: token);
+          if (det == null) return;
+          final numeros = <String>[];
+          void buscar(Object? n) {
+            if (n is Map) {
+              final f = n['flightNumber'] ?? n['numeroVuelo'];
+              if (f != null && f.toString().isNotEmpty && !numeros.contains(f.toString())) numeros.add(f.toString());
+              n.values.forEach(buscar);
+            } else if (n is List) {
+              n.forEach(buscar);
+            }
+          }
+
+          buscar(det['itineraries'] ?? det);
+          _numerosVuelo[r.id] = numeros;
+        } catch (_) {}
+      }));
+    }
+    return Map.unmodifiable(_numerosVuelo);
   }
 
   /// Cancela una reserva desde Mis reservas y devuelve `true` SOLO si el servidor

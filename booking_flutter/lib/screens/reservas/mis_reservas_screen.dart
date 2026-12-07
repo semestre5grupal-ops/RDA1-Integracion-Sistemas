@@ -19,6 +19,9 @@ class MisReservasScreen extends StatefulWidget {
   State<MisReservasScreen> createState() => _MisReservasScreenState();
 }
 
+/// Botones «Cambiar fecha» y «Añadir equipaje» de vuelos: ocultos por ahora.
+const bool _postventaExtraVisible = bool.fromEnvironment('POSTVENTA_EXTRA');
+
 class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindingObserver {
   bool _loading = true;
 
@@ -31,6 +34,12 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
   bool _isPolling = false;
   final Set<String> _cancellingIds = {};
 
+  // Filtros: texto (PNR, número de vuelo, ciudad o nombre) y estado.
+  final TextEditingController _busquedaCtrl = TextEditingController();
+  String _busqueda = '';
+  String _estadoFiltro = 'todas'; // todas, proximas, pasadas, canceladas
+  Map<String, List<String>> _numerosVuelo = {};
+
   @override
   void initState() {
     super.initState();
@@ -42,6 +51,7 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
+    _busquedaCtrl.dispose();
     super.dispose();
   }
 
@@ -109,7 +119,7 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
               hayCambios = true;
             }
           } else if (existing.estado.toUpperCase() != finalStatus.toUpperCase()) {
-            actualizadas[idx] = existing.copyWithEstado(finalStatus);
+            actualizadas[idx] = (_esAloj(incoming) ? incoming : existing).copyWithEstado(finalStatus);
             hayCambios = true;
           }
         } else {
@@ -173,6 +183,14 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
         token: auth.token,
         email: auth.user?.email,
         cedula: auth.user?.cedula,
+        // Cada fuente aparece apenas responde: vuelos en ~1 s aunque autos tarde ~30 s.
+        alAvanzar: (parcial) {
+          if (!mounted) return;
+          setState(() {
+            _fusionar(parcial);
+            if (_reservas.isNotEmpty) _loading = false;
+          });
+        },
       );
     } catch (_) {
       if (mounted) {
@@ -184,33 +202,70 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
       return;
     }
     if (mounted) {
-      // Fusión Composable: preserva las tarjetas que ya estaban visibles
-      final actualizadas = List<Reserva>.from(_reservas);
-      for (final incoming in list) {
-        final idx = actualizadas.indexWhere((r) =>
-            r.id == incoming.id ||
-            (r.pnr != null && incoming.pnr != null && r.pnr == incoming.pnr) ||
-            (incoming.pnr != null && r.id == incoming.pnr) ||
-            (r.pnr != null && incoming.id == r.pnr));
-        if (idx != -1) {
-          final existing = actualizadas[idx];
-          String finalStatus = incoming.estado;
-          if (existing.esCancelada && !incoming.esCancelada) {
-            finalStatus = 'CANCELLED';
-          } else if (existing.esAsistido && !incoming.esAsistido) {
-            finalStatus = existing.estado;
-          }
-          actualizadas[idx] = (_esAloj(incoming) ? incoming : existing).copyWithEstado(finalStatus);
-        } else {
-          actualizadas.insert(0, incoming);
-        }
-      }
-      actualizadas.removeWhere((r) => _esAloj(r) && !list.any((i) => _misma(r, i)));
       setState(() {
-        _reservas = actualizadas.isNotEmpty ? actualizadas : list;
+        _fusionar(list, completa: true);
         _loading = false;
         _actualizando = false;
       });
+      _cargarNumerosVuelo(auth.token);
+    }
+  }
+
+  /// Fusión: preserva las tarjetas visibles y nunca degrada cancelada/asistida.
+  /// [completa]: la lista final (todas las fuentes respondieron); solo entonces se
+  /// quitan los alojamientos que el servidor ya no tiene.
+  void _fusionar(List<Reserva> list, {bool completa = false}) {
+    final actualizadas = List<Reserva>.from(_reservas);
+    for (final incoming in list) {
+      final idx = actualizadas.indexWhere((r) =>
+          r.id == incoming.id ||
+          (r.pnr != null && incoming.pnr != null && r.pnr == incoming.pnr) ||
+          (incoming.pnr != null && r.id == incoming.pnr) ||
+          (r.pnr != null && incoming.id == r.pnr));
+      if (idx != -1) {
+        final existing = actualizadas[idx];
+        String finalStatus = incoming.estado;
+        if (existing.esCancelada && !incoming.esCancelada) {
+          finalStatus = 'CANCELLED';
+        } else if (existing.esAsistido && !incoming.esAsistido) {
+          finalStatus = existing.estado;
+        }
+        actualizadas[idx] = (_esAloj(incoming) ? incoming : existing).copyWithEstado(finalStatus);
+      } else {
+        actualizadas.add(incoming);
+      }
+    }
+    if (completa) actualizadas.removeWhere((r) => _esAloj(r) && !list.any((i) => _misma(r, i)));
+    actualizadas.sort((a, b) => b.fechaCreacion.compareTo(a.fechaCreacion));
+    _reservas = actualizadas.isNotEmpty ? actualizadas : list;
+  }
+
+  /// Números de vuelo (la lista no los trae): se piden en segundo plano para buscar por ellos.
+  Future<void> _cargarNumerosVuelo(String? token) async {
+    final mapa = await BookingServices.numerosDeVuelo(_reservas, token: token);
+    if (mounted && mapa.length != _numerosVuelo.length) setState(() => _numerosVuelo = mapa);
+  }
+
+  static String _normalizar(String t) => t.toUpperCase().replaceAll(RegExp(r'[\s\-_./]'), '');
+
+  bool _coincideBusqueda(Reserva r) {
+    final q = _normalizar(_busqueda);
+    if (q.isEmpty) return true;
+    final campos = [r.pnr ?? '', r.id, r.servicioNombre, r.proveedor ?? '', ...?_numerosVuelo[r.id]];
+    return campos.any((c) => _normalizar(c).contains(q));
+  }
+
+  bool _coincideEstado(Reserva r) {
+    final hoy = DateTime.now();
+    switch (_estadoFiltro) {
+      case 'proximas':
+        return !r.esCancelada && !r.fechaServicio.isBefore(DateTime(hoy.year, hoy.month, hoy.day));
+      case 'pasadas':
+        return !r.esCancelada && r.fechaServicio.isBefore(DateTime(hoy.year, hoy.month, hoy.day));
+      case 'canceladas':
+        return r.esCancelada;
+      default:
+        return true;
     }
   }
 
@@ -335,10 +390,18 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
     _pollReservasSilencioso();
   }
 
-  List<Reserva> get _filteredReservas {
-    if (_selectedVertical == 'todos') return _reservas;
-    return _reservas.where((r) => r.vertical.toLowerCase().contains(_selectedVertical)).toList();
-  }
+  /// Orden por fecha del viaje: la más lejana en el futuro primero y las pasadas al final.
+  List<Reserva> get _filteredReservas => _reservas
+      .where((r) => _selectedVertical == 'todos' || r.vertical.toLowerCase().contains(_selectedVertical))
+      .where(_coincideEstado)
+      .where(_coincideBusqueda)
+      .toList()
+    ..sort((a, b) {
+      final f = b.fechaServicio.compareTo(a.fechaServicio);
+      return f != 0 ? f : b.fechaCreacion.compareTo(a.fechaCreacion);
+    });
+
+  bool get _hayFiltros => _busqueda.trim().isNotEmpty || _estadoFiltro != 'todas';
 
   IconData _verticalIcon(String v) {
     final l = v.toLowerCase();
@@ -431,6 +494,58 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
             ),
           ),
 
+          // Búsqueda y estado
+          Container(
+            color: Colors.white,
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: Column(
+              children: [
+                TextField(
+                  key: const Key('buscar-reserva'),
+                  controller: _busquedaCtrl,
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    prefixIcon: const Icon(Icons.search, size: 20),
+                    hintText: _selectedVertical == 'vuelos' ? 'Nº de vuelo (AC-1401), PNR o ciudad' : 'Buscar por PNR, nº de vuelo o nombre',
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    suffixIcon: _busqueda.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Borrar',
+                            icon: const Icon(Icons.close, size: 18),
+                            onPressed: () => setState(() {
+                              _busquedaCtrl.clear();
+                              _busqueda = '';
+                            }),
+                          ),
+                  ),
+                  onChanged: (v) => setState(() => _busqueda = v),
+                ),
+                const SizedBox(height: 6),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final e in const [('todas', 'Todas'), ('proximas', 'Próximas'), ('pasadas', 'Pasadas'), ('canceladas', 'Canceladas')])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: FilterChip(
+                            key: Key('estado-${e.$1}'),
+                            label: Text(e.$2, style: const TextStyle(fontSize: 12)),
+                            selected: _estadoFiltro == e.$1,
+                            showCheckmark: false,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: (_) => setState(() => _estadoFiltro = e.$1),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
           if (_actualizando && !_loading) const LinearProgressIndicator(minHeight: 2),
           Expanded(
             child: _loading
@@ -451,18 +566,33 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
                     onRefresh: _loadReservas,
                     child: list.isEmpty
                         ? ListView(
-                            children: const [
-                              SizedBox(height: 90),
-                              Icon(Icons.confirmation_number_outlined, size: 60, color: BookingColors.textMuted),
-                              SizedBox(height: 12),
+                            children: [
+                              const SizedBox(height: 90),
+                              const Icon(Icons.confirmation_number_outlined, size: 60, color: BookingColors.textMuted),
+                              const SizedBox(height: 12),
                               Center(
-                                child: Text(
-                                  'No tienes reservas en esta categoría.',
-                                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: BookingColors.textMuted),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                                  child: Text(
+                                    _hayFiltros ? 'Ninguna reserva coincide con la búsqueda o el filtro.' : 'No tienes reservas en esta categoría.',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: BookingColors.textMuted),
+                                  ),
                                 ),
                               ),
-                              SizedBox(height: 80),
-                              BookingFooter(),
+                              if (_hayFiltros)
+                                Center(
+                                  child: TextButton(
+                                    onPressed: () => setState(() {
+                                      _busquedaCtrl.clear();
+                                      _busqueda = '';
+                                      _estadoFiltro = 'todas';
+                                    }),
+                                    child: const Text('Quitar filtros'),
+                                  ),
+                                ),
+                              const SizedBox(height: 80),
+                              const BookingFooter(),
                             ],
                           )
                         : ListView.builder(
@@ -592,6 +722,19 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
                 ),
               ],
             ),
+            if (isVuelo && (_numerosVuelo[r.id]?.isNotEmpty ?? false)) ...[
+              const SizedBox(height: 3),
+              Row(
+                children: [
+                  const Icon(Icons.flight_takeoff, size: 14, color: BookingColors.actionBlue),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text('Vuelo ${_numerosVuelo[r.id]!.join(' · ')}',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: 4),
             Text(
               r.checkin != null && r.checkout != null
@@ -628,7 +771,8 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
                           icon: const Icon(Icons.airplane_ticket_outlined, size: 16),
                           label: const Text('Boletos / Pase', style: TextStyle(fontSize: 12)),
                         ),
-                      if (isVuelo && !r.esCancelada && !r.esAsistido) ...[
+                      // Cambiar fecha y añadir equipaje quedan ocultos hasta probarlos con las 5 aerolíneas.
+                      if (_postventaExtraVisible && isVuelo && !r.esCancelada && !r.esAsistido) ...[
                         OutlinedButton.icon(
                           onPressed: () => _cambiarFechaVuelo(r),
                           icon: const Icon(Icons.event_repeat, size: 16),
