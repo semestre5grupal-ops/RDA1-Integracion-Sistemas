@@ -1,7 +1,7 @@
 // Mis Reservas real (cuenta de prueba): las primeras reservas llegan sin esperar a la
 // fuente más lenta (autos) y cada vuelo trae su número para poder buscarlo.
 //   flutter test test_e2e/mis_reservas_carga_test.dart --dart-define=API_URL=https://booking-core-api.azurewebsites.net/api/v1
-// ignore_for_file: avoid_print
+// ignore_for_file: avoid_print, invalid_use_of_visible_for_testing_member
 import 'dart:convert';
 import 'dart:io';
 
