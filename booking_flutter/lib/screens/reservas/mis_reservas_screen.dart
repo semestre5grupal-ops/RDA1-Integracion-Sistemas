@@ -101,7 +101,14 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
             finalStatus = existing.estado;
           }
 
-          if (existing.estado.toUpperCase() != finalStatus.toUpperCase()) {
+          if (_esAloj(incoming)) {
+            // Alojamientos: nombre, fechas y total salen del servidor, no de la copia local.
+            final nueva = incoming.copyWithEstado(finalStatus);
+            if (_distinta(existing, nueva)) {
+              actualizadas[idx] = nueva;
+              hayCambios = true;
+            }
+          } else if (existing.estado.toUpperCase() != finalStatus.toUpperCase()) {
             actualizadas[idx] = existing.copyWithEstado(finalStatus);
             hayCambios = true;
           }
@@ -111,6 +118,11 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
           hayCambios = true;
         }
       }
+
+      // Alojamientos que ya no vienen en la lista (de otra cuenta o inexistentes): fuera.
+      final antes = actualizadas.length;
+      actualizadas.removeWhere((r) => _esAloj(r) && !list.any((i) => _misma(r, i)));
+      if (actualizadas.length != antes) hayCambios = true;
 
       // Si no hubo cambios de estado visibles, no disparamos setState (0 parpadeos)
       if (hayCambios && mounted) {
@@ -188,11 +200,12 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
           } else if (existing.esAsistido && !incoming.esAsistido) {
             finalStatus = existing.estado;
           }
-          actualizadas[idx] = existing.copyWithEstado(finalStatus);
+          actualizadas[idx] = (_esAloj(incoming) ? incoming : existing).copyWithEstado(finalStatus);
         } else {
           actualizadas.insert(0, incoming);
         }
       }
+      actualizadas.removeWhere((r) => _esAloj(r) && !list.any((i) => _misma(r, i)));
       setState(() {
         _reservas = actualizadas.isNotEmpty ? actualizadas : list;
         _loading = false;
@@ -715,4 +728,18 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
     if (!aloj) return child;
     return expandir ? Expanded(child: child) : Flexible(child: child);
   }
+
+  bool _esAloj(Reserva r) => r.vertical.toLowerCase().contains('alojamiento');
+
+  /// Misma reserva por id o código (mismo criterio que la fusión de arriba).
+  bool _misma(Reserva r, Reserva i) =>
+      r.id == i.id || (r.pnr != null && i.pnr != null && r.pnr == i.pnr) || (i.pnr != null && r.id == i.pnr) || (r.pnr != null && i.id == r.pnr);
+
+  bool _distinta(Reserva a, Reserva b) =>
+      a.estado.toUpperCase() != b.estado.toUpperCase() ||
+      a.servicioNombre != b.servicioNombre ||
+      a.total != b.total ||
+      a.fecha != b.fecha ||
+      a.checkout != b.checkout ||
+      a.proveedor != b.proveedor;
 }
