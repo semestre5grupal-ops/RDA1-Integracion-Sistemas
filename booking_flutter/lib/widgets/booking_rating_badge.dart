@@ -34,35 +34,27 @@ class BookingRatingBadge extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         if (showText) ...[
-          // Flexible: con poco ancho la etiqueta se acorta con "…" en vez de
-          // apretar lo que el badge tiene al lado (título, estrellas).
-          Flexible(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisSize: MainAxisSize.min,
-              children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                text,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                  color: BookingColors.textDark,
+                ),
+              ),
+              if (reviewsCount != null)
                 Text(
-                  text,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  '$reviewsCount comentarios',
                   style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    color: BookingColors.textDark,
+                    fontSize: 11,
+                    color: BookingColors.textMuted,
                   ),
                 ),
-                if (reviewsCount != null)
-                  Text(
-                    '$reviewsCount comentarios',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: BookingColors.textMuted,
-                    ),
-                  ),
-              ],
-            ),
+            ],
           ),
           const SizedBox(width: 8),
         ],

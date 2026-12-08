@@ -273,8 +273,11 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
     setState(() {
       _cancellingIds.add(r.id);
       _cancellingIds.add(cancelKey);
-      final idx = _reservas
-          .indexWhere((item) => item.id == r.id || item.id == cancelKey || (item.pnr != null && item.pnr == cancelKey) || (r.pnr != null && item.pnr == r.pnr));
+      final idx = _reservas.indexWhere((item) =>
+          item.id == r.id ||
+          item.id == cancelKey ||
+          (item.pnr != null && item.pnr == cancelKey) ||
+          (r.pnr != null && item.pnr == r.pnr));
       if (idx != -1) {
         _reservas[idx] = _reservas[idx].copyWithEstado('CANCELLED');
       }
@@ -472,7 +475,12 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
   Widget _buildReservaCard(Reserva r) {
     final isVuelo = r.vertical.toLowerCase().contains('vuelo');
     final canCheckIn = isVuelo && !r.esCancelada && !r.esAsistido;
-    final statusColor = r.esCancelada ? BookingColors.errorRed : (r.esAsistido ? const Color(0xFF15803D) : BookingColors.successGreen);
+    // Ajustes de textos largos SOLO en tarjetas de alojamiento; las demás
+    // verticales conservan exactamente su diseño original.
+    final aloj = r.vertical.toLowerCase().contains('alojamiento');
+    final statusColor = r.esCancelada
+        ? BookingColors.errorRed
+        : (r.esAsistido ? const Color(0xFF15803D) : BookingColors.successGreen);
     final statusBg = r.esCancelada
         ? BookingColors.errorRed.withValues(alpha: 0.12)
         : (r.esAsistido ? const Color(0xFFDCFCE7) : BookingColors.successGreen.withValues(alpha: 0.12));
@@ -489,13 +497,15 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Flexible(
-                  child: Row(
+                _ajustable(
+                  aloj,
+                  Row(
                     children: [
                       Icon(_verticalIcon(r.vertical), size: 18, color: BookingColors.primaryBlue),
                       const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
+                      _ajustable(
+                        aloj,
+                        Text(
                           _verticalLabel(r.vertical).toUpperCase(),
                           style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: BookingColors.primaryBlue),
                         ),
@@ -503,32 +513,34 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                // Flexible: estados largos ("Check-in Realizado (Sí asistió)") se parten
-                // en dos líneas dentro del chip en vez de salirse de la tarjeta.
-                Flexible(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: statusBg,
-                      borderRadius: BorderRadius.circular(5),
-                      border: Border.all(color: statusColor.withValues(alpha: 0.35)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (r.esAsistido) ...[
-                          const Icon(Icons.check_circle_rounded, size: 13, color: Color(0xFF15803D)),
-                          const SizedBox(width: 4),
-                        ],
-                        Flexible(
-                          child: Text(
-                            r.estadoDisplay,
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: statusColor),
-                          ),
-                        ),
+                if (aloj) const SizedBox(width: 8),
+                // En alojamiento, estados largos ("Check-in Realizado (Sí asistió)") se
+                // parten en dos líneas dentro del chip en vez de salirse de la tarjeta.
+                _ajustable(
+                  aloj,
+                  Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: statusBg,
+                    borderRadius: BorderRadius.circular(5),
+                    border: Border.all(color: statusColor.withValues(alpha: 0.35)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (r.esAsistido) ...[
+                        const Icon(Icons.check_circle_rounded, size: 13, color: Color(0xFF15803D)),
+                        const SizedBox(width: 4),
                       ],
-                    ),
+                      _ajustable(
+                        aloj,
+                        Text(
+                          r.estadoDisplay,
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: statusColor),
+                        ),
+                      ),
+                    ],
+                  ),
                   ),
                 ),
               ],
@@ -541,9 +553,13 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
                 children: [
                   const Icon(Icons.verified, size: 13, color: Color(0xFF15803D)),
                   const SizedBox(width: 4),
-                  Expanded(
-                    child: Text(
-                      r.vertical.contains('auto') ? '• Llaves entregadas (Servicio en curso)' : '• Asistencia confirmada (Sí asistió)',
+                  _ajustable(
+                    aloj,
+                    expandir: true,
+                    Text(
+                      r.vertical.contains('auto')
+                          ? '• Llaves entregadas (Servicio en curso)'
+                          : '• Asistencia confirmada (Sí asistió)',
                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF15803D)),
                     ),
                   ),
@@ -556,8 +572,10 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
               children: [
                 const Icon(Icons.confirmation_number_outlined, size: 14, color: BookingColors.actionBlue),
                 const SizedBox(width: 4),
-                Expanded(
-                  child: Text('PNR / Código: ${r.pnr ?? r.id}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, fontFamily: 'monospace')),
+                _ajustable(
+                  aloj,
+                  expandir: true,
+                  Text('PNR / Código: ${r.pnr ?? r.id}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, fontFamily: 'monospace')),
                 ),
               ],
             ),
@@ -689,5 +707,12 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
         ),
       ),
     );
+  }
+
+  /// En tarjetas de alojamiento envuelve [child] en Flexible/Expanded para que el
+  /// texto se parta en líneas; en las demás verticales devuelve [child] intacto.
+  Widget _ajustable(bool aloj, Widget child, {bool expandir = false}) {
+    if (!aloj) return child;
+    return expandir ? Expanded(child: child) : Flexible(child: child);
   }
 }

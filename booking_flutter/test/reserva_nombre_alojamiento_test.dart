@@ -1,10 +1,5 @@
-import 'dart:convert';
 
 import 'package:booking_flutter/models/reserva.dart';
-import 'package:booking_flutter/services/api_client.dart';
-import 'package:booking_flutter/services/booking_services.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Forma real de GET /alojamientos/reservations (buildReservaResponse y
@@ -54,13 +49,7 @@ void main() {
     expect(Reserva.fromJson({'reservation_id': 'b4'}, forcedVertical: 'alojamientos').servicioNombre, 'Reserva de Alojamiento');
   });
 
-  test('el concepto de la factura nunca supera los 200 caracteres del DTO', () async {
-    Map<String, dynamic>? enviado;
-    ApiClient.configureAuth(client: MockClient((req) async {
-      enviado = jsonDecode(req.body) as Map<String, dynamic>;
-      return http.Response('{}', 200, headers: {'content-type': 'application/json'});
-    }));
-    addTearDown(ApiClient.resetConfig);
+  test('el concepto de la factura de alojamiento nunca supera los 200 caracteres del DTO', () {
     final largo = Reserva.fromJson({
       'reservation_id': 'b5',
       'nombre_alojamiento': 'H' * 180,
@@ -68,9 +57,21 @@ void main() {
       'huespedes': 2,
     }, forcedVertical: 'alojamientos');
     expect(largo.itemNombre.length, greaterThan(200));
-    await BookingServices.enviarFacturaPorCorreo(pnr: 'BKG-1', concepto: largo.itemNombre);
-    expect((enviado!['concepto'] as String).length, 200);
-    await BookingServices.enviarFacturaPorCorreo(pnr: 'BKG-1', concepto: 'Corto');
-    expect(enviado!['concepto'], 'Corto');
+    expect(largo.conceptoFactura.length, 200);
+    expect(largo.conceptoFactura, startsWith('H' * 180));
+  });
+
+  test('las demás verticales no cambian: ni nombre ni concepto', () {
+    final vuelo = Reserva.fromJson({
+      'reservation_id': 'v1',
+      'servicio_nombre': 'X' * 250,
+      'nombre_alojamiento': 'No debe usarse',
+      'photo_url': 'https://no.debe/usarse.jpg',
+    }, forcedVertical: 'vuelos');
+    expect(vuelo.itemNombre, 'X' * 250);
+    expect(vuelo.conceptoFactura, 'X' * 250);
+    expect(vuelo.imagenUrl, isNull);
+    final auto = Reserva.fromJson({'reservation_id': 'a1', 'nombre_alojamiento': 'Hotel'}, forcedVertical: 'autos');
+    expect(auto.itemNombre, isNot(contains('Hotel')));
   });
 }

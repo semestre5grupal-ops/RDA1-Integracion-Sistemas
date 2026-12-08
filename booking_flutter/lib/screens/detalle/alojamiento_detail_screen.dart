@@ -287,7 +287,13 @@ class _AlojamientoDetailScreenState extends State<AlojamientoDetailScreen> {
                       const SizedBox(width: 8),
                       ConstrainedBox(
                         constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.4),
-                        child: BookingRatingBadge(rating: _prop.rating, reviewsCount: _prop.reviewsCount > 0 ? _prop.reviewsCount : null),
+                        // FittedBox: si la puntuación no cabe en el 40 % del ancho se reduce
+                        // proporcionalmente, sin modificar el badge compartido con otras verticales.
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.topRight,
+                          child: BookingRatingBadge(rating: _prop.rating, reviewsCount: _prop.reviewsCount > 0 ? _prop.reviewsCount : null),
+                        ),
                       ),
                     ],
                   ),

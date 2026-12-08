@@ -22,6 +22,15 @@ class Reserva {
 
   String get itemNombre => servicioNombre;
   String get tipo => vertical;
+
+  /// Concepto para `POST /facturas/enviar` (`@MaxLength(200)` en el DTO). Solo
+  /// alojamiento lo recorta, porque su título incluye habitación y huéspedes;
+  /// las demás verticales envían su nombre tal cual.
+  String get conceptoFactura {
+    final n = itemNombre;
+    if (!vertical.toLowerCase().contains('alojamiento') || n.length <= 200) return n;
+    return '${n.substring(0, 199)}…';
+  }
   bool get esCancelada => estado.toUpperCase() == 'CANCELADA' || estado.toUpperCase() == 'CANCELLED';
   bool get esAsistido => const [
         'CONFIRMADO_ASISTIDO',
@@ -87,12 +96,11 @@ class Reserva {
         json['code']?.toString() ??
         resId;
 
-    // El backend de alojamientos (propias y de socios) envía el hotel en
-    // `nombre_alojamiento`. Sin leerlo, al refrescar desde la API la copia local
-    // (con nombre) se reemplazaba por 'Reserva de Alojamiento'. Mismo título que
-    // MisReservasPage.jsx: hotel · [N ×] tipo (P personas).
-    final nombreHotel = json['nombre_alojamiento']?.toString().trim();
+    // Solo alojamientos: el backend envía `nombre_alojamiento` (+ tipo de
+    // habitación y huéspedes); se arma el título como en MisReservasPage de React.
+    final esAloj = vert.toLowerCase().contains('alojamiento');
     String? tituloAlojamiento;
+    final nombreHotel = esAloj ? json['nombre_alojamiento']?.toString().trim() : null;
     if (nombreHotel != null && nombreHotel.isNotEmpty) {
       final tipo = json['tipo_habitacion'] is Map ? json['tipo_habitacion']['nombre']?.toString() : null;
       final habNum = parseInt(json['habitaciones_count'] ?? json['habitaciones'] ?? json['number_of_rooms'], 1);
@@ -171,7 +179,7 @@ class Reserva {
           json['qr_data']?.toString() ??
           'BOOKING-${pnrVal.isNotEmpty ? pnrVal : resId}',
       pnr: pnrVal,
-      imagenUrl: json['photoUrl']?.toString() ?? json['photo_url']?.toString() ?? json['foto_url']?.toString(),
+      imagenUrl: json['photoUrl']?.toString() ?? (esAloj ? json['photo_url']?.toString() : null) ?? json['foto_url']?.toString(),
       fechaCreacion: created,
       fechaServicio: serviceDate,
     );

@@ -905,7 +905,13 @@ class _AlojamientosSearchScreenState extends State<AlojamientosSearchScreen> {
                       const SizedBox(width: 8),
                       ConstrainedBox(
                         constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.4),
-                        child: BookingRatingBadge(rating: prop.rating, reviewsCount: prop.reviewsCount > 0 ? prop.reviewsCount : null),
+                        // FittedBox: si la puntuación no cabe en el 40 % del ancho se reduce
+                        // proporcionalmente, sin modificar el badge compartido con otras verticales.
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.topRight,
+                          child: BookingRatingBadge(rating: prop.rating, reviewsCount: prop.reviewsCount > 0 ? prop.reviewsCount : null),
+                        ),
                       ),
                     ],
                   ),
