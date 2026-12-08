@@ -1,5 +1,9 @@
 
 import 'package:booking_flutter/models/reserva.dart';
+import 'package:booking_flutter/services/api_client.dart';
+import 'package:booking_flutter/services/booking_services.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Forma real de GET /alojamientos/reservations (buildReservaResponse y
@@ -76,5 +80,46 @@ void main() {
     expect(vuelo.imagenUrl, isNull);
     final auto = Reserva.fromJson({'reservation_id': 'a1', 'nombre_alojamiento': 'Hotel'}, forcedVertical: 'autos');
     expect(auto.itemNombre, isNot(contains('Hotel')));
+  });
+
+  test('una reserva de socio CANCELADO se trata como cancelada (sin botón de cancelar)', () {
+    final r = Reserva.fromJson({
+      'reservation_id': 's1',
+      'codigo_reserva': 'BKG-796552',
+      'status': 'CANCELADO',
+      'checkin': '2099-12-10',
+      'nombre_alojamiento': 'Movil Prueba Sam',
+    }, forcedVertical: 'alojamientos');
+    expect(r.esCancelada, isTrue);
+    expect(r.cancelable, isFalse);
+    expect(r.estadoDisplay, 'Cancelada');
+    final reservada = Reserva.fromJson({'reservation_id': 's2', 'status': 'RESERVADO', 'checkin': '2099-12-10'}, forcedVertical: 'alojamientos');
+    expect(reservada.esCancelada, isFalse);
+    expect(reservada.cancelable, isTrue);
+    // Otras verticales: igual que antes.
+    expect(Reserva.fromJson({'id': 'v', 'status': 'CANCELADO'}, forcedVertical: 'vuelos').esCancelada, isFalse);
+  });
+
+  test('alojamiento: checkin_at cuenta como check-in y CHECKED_OUT no es cancelable', () {
+    final conCheckin = Reserva.fromJson({'reservation_id': 'c1', 'status': 'RESERVADO', 'checkin': '2099-12-10', 'checkin_at': '2026-12-08T10:00:00Z'}, forcedVertical: 'alojamientos');
+    expect(conCheckin.esAsistido, isTrue);
+    expect(conCheckin.cancelable, isFalse);
+    final checkout = Reserva.fromJson({'reservation_id': 'c2', 'status': 'CHECKED_OUT', 'checkin': '2099-12-10'}, forcedVertical: 'alojamientos');
+    expect(checkout.estadoDisplay, 'Check-out completado');
+    expect(checkout.cancelable, isFalse);
+    // Otras verticales, igual que antes.
+    final vuelo = Reserva.fromJson({'id': 'v', 'status': 'CONFIRMED', 'checkin_at': 'x'}, forcedVertical: 'vuelos');
+    expect(vuelo.estado, 'CONFIRMED');
+  });
+
+  test('cancelar un alojamiento usa el id de la reserva (como la web), no el código BKG', () async {
+    final rutas = <String>[];
+    ApiClient.configureAuth(client: MockClient((req) async {
+      rutas.add(req.url.path);
+      return http.Response('{}', 200, headers: {'content-type': 'application/json'});
+    }));
+    addTearDown(ApiClient.resetConfig);
+    await BookingServices.cancelarReserva('7f0c2b1e-0000-4000-8000-000000000001', 'alojamientos', pnr: 'BKG-123456', token: 't');
+    expect(rutas.single, endsWith('/alojamientos/reservations/7f0c2b1e-0000-4000-8000-000000000001/cancel'));
   });
 }

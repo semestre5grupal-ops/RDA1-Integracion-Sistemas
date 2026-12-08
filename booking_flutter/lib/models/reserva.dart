@@ -28,7 +28,11 @@ class Reserva {
   /// enviaba antes. El título de hotel armado en [Reserva.fromJson] es solo para
   /// mostrar en pantalla y no cambia lo que recibe el backend.
   String get conceptoFactura => _conceptoOriginal ?? servicioNombre;
-  bool get esCancelada => estado.toUpperCase() == 'CANCELADA' || estado.toUpperCase() == 'CANCELLED';
+  bool get esCancelada =>
+      estado.toUpperCase() == 'CANCELADA' ||
+      estado.toUpperCase() == 'CANCELLED' ||
+      // Los hoteles de socios devuelven `CANCELADO` (alojamientos-socios-reservas.service.ts).
+      (estado.toUpperCase() == 'CANCELADO' && vertical.toLowerCase().contains('alojamiento'));
   bool get esAsistido => const [
         'CONFIRMADO_ASISTIDO',
         'CHECKED_IN',
@@ -37,11 +41,15 @@ class Reserva {
         'ENTREGADO',
         'COMPLETED',
       ].contains(estado.toUpperCase());
+
+  /// Hospedaje con check-out hecho (estado propio de alojamientos).
+  bool get esCheckOut => estado.toUpperCase() == 'CHECKED_OUT' && vertical.toLowerCase().contains('alojamiento');
   bool get esConfirmada => estado.toUpperCase() == 'CONFIRMED' || estado.toUpperCase() == 'CONFIRMADA';
 
   String get estadoDisplay {
     if (esCancelada) return 'Cancelada';
     if (esAsistido) return 'Check-in Realizado (Sí asistió)';
+    if (esCheckOut) return 'Check-out completado';
     if (esConfirmada) return 'Confirmada';
     if (estado.toUpperCase() == 'PENDING') return 'Pendiente';
     return estado;
@@ -161,6 +169,14 @@ class Reserva {
 
     final created = DateTime.tryParse(json['createdAt']?.toString() ?? json['created_at']?.toString() ?? '') ??
         DateTime.now();
+    var estadoVal = (json['status'] ?? json['estado'] ?? 'CONFIRMADA').toString().toUpperCase();
+    // Como la web: en alojamientos, `checkin_at`/`checkin_admin` significa que el
+    // huésped ya hizo check-in aunque el estado aún no lo diga.
+    final conCheckin = (json['checkin_at'] != null && '${json['checkin_at']}'.isNotEmpty) ||
+        (json['checkin_admin'] != null && '${json['checkin_admin']}'.isNotEmpty);
+    if (esAloj && conCheckin && !const ['CANCELADA', 'CANCELLED', 'CANCELADO', 'CHECKED_OUT'].contains(estadoVal)) {
+      estadoVal = 'CONFIRMADO_ASISTIDO';
+    }
     final serviceDate = DateTime.tryParse(fechaStr) ?? DateTime.now().add(const Duration(days: 3));
 
     return Reserva(
@@ -173,7 +189,7 @@ class Reserva {
       checkin: checkinStr ?? json['pickup_date']?.toString() ?? json['fecha_inicio']?.toString(),
       checkout: checkoutStr ?? json['dropoff_date']?.toString() ?? json['fecha_fin']?.toString(),
       total: totalVal,
-      estado: (json['status'] ?? json['estado'] ?? 'CONFIRMADA').toString().toUpperCase(),
+      estado: estadoVal,
       voucherQr: json['voucher_qr']?.toString() ??
           json['voucher_qr_data']?.toString() ??
           json['qr_code']?.toString() ??
@@ -191,7 +207,7 @@ class Reserva {
   /// - Si ya fue cancelada o ya se realizó el check-in / asistencia, NO es cancelable.
   /// - 48 horas para alojamientos, 24 horas para el resto.
   bool get cancelable {
-    if (esCancelada || esAsistido) return false;
+    if (esCancelada || esAsistido || esCheckOut) return false;
     final horasRestantes = fechaServicio.difference(DateTime.now()).inHours;
     final horasLimite = vertical.toLowerCase().contains('alojamiento') ? 48 : 24;
     return horasRestantes >= horasLimite;
