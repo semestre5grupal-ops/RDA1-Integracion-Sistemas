@@ -87,7 +87,24 @@ class Reserva {
         json['code']?.toString() ??
         resId;
 
+    // El backend de alojamientos (propias y de socios) envía el hotel en
+    // `nombre_alojamiento`. Sin leerlo, al refrescar desde la API la copia local
+    // (con nombre) se reemplazaba por 'Reserva de Alojamiento'. Mismo título que
+    // MisReservasPage.jsx: hotel · [N ×] tipo (P personas).
+    final nombreHotel = json['nombre_alojamiento']?.toString().trim();
+    String? tituloAlojamiento;
+    if (nombreHotel != null && nombreHotel.isNotEmpty) {
+      final tipo = json['tipo_habitacion'] is Map ? json['tipo_habitacion']['nombre']?.toString() : null;
+      final habNum = parseInt(json['habitaciones_count'] ?? json['habitaciones'] ?? json['number_of_rooms'], 1);
+      final adultos = parseIntOrNull(json['adultos']);
+      final huespedes = parseIntOrNull(json['huespedes'] ?? json['personas']) ?? (adultos != null ? adultos + parseInt(json['ninos'], 0) : 1);
+      tituloAlojamiento = '$nombreHotel'
+          '${tipo != null && tipo.isNotEmpty ? ' · ${habNum > 1 ? '$habNum × ' : ''}$tipo' : ''}'
+          ' ($huespedes persona${huespedes > 1 ? 's' : ''})';
+    }
+
     String nombre = json['servicio_nombre']?.toString() ??
+        tituloAlojamiento ??
         json['nombreAlojamiento']?.toString() ??
         json['titulo']?.toString() ??
         json['nombre']?.toString() ??
@@ -154,7 +171,7 @@ class Reserva {
           json['qr_data']?.toString() ??
           'BOOKING-${pnrVal.isNotEmpty ? pnrVal : resId}',
       pnr: pnrVal,
-      imagenUrl: json['photoUrl']?.toString() ?? json['foto_url']?.toString(),
+      imagenUrl: json['photoUrl']?.toString() ?? json['photo_url']?.toString() ?? json['foto_url']?.toString(),
       fechaCreacion: created,
       fechaServicio: serviceDate,
     );

@@ -504,25 +504,31 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
                   ),
                 ),
                 const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: statusBg,
-                    borderRadius: BorderRadius.circular(5),
-                    border: Border.all(color: statusColor.withValues(alpha: 0.35)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (r.esAsistido) ...[
-                        const Icon(Icons.check_circle_rounded, size: 13, color: Color(0xFF15803D)),
-                        const SizedBox(width: 4),
+                // Flexible: estados largos ("Check-in Realizado (Sí asistió)") se parten
+                // en dos líneas dentro del chip en vez de salirse de la tarjeta.
+                Flexible(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: statusBg,
+                      borderRadius: BorderRadius.circular(5),
+                      border: Border.all(color: statusColor.withValues(alpha: 0.35)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (r.esAsistido) ...[
+                          const Icon(Icons.check_circle_rounded, size: 13, color: Color(0xFF15803D)),
+                          const SizedBox(width: 4),
+                        ],
+                        Flexible(
+                          child: Text(
+                            r.estadoDisplay,
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: statusColor),
+                          ),
+                        ),
                       ],
-                      Text(
-                        r.estadoDisplay,
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: statusColor),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ],
@@ -535,9 +541,11 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
                 children: [
                   const Icon(Icons.verified, size: 13, color: Color(0xFF15803D)),
                   const SizedBox(width: 4),
-                  Text(
-                    r.vertical.contains('auto') ? '• Llaves entregadas (Servicio en curso)' : '• Asistencia confirmada (Sí asistió)',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF15803D)),
+                  Expanded(
+                    child: Text(
+                      r.vertical.contains('auto') ? '• Llaves entregadas (Servicio en curso)' : '• Asistencia confirmada (Sí asistió)',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF15803D)),
+                    ),
                   ),
                 ],
               ),

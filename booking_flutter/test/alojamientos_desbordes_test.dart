@@ -110,6 +110,17 @@ final _api = MockClient((req) async {
         'total': 20137.08,
         'status': 'CONFIRMED',
         'proveedor': 'Red Hotelera Andina de Lujo del Ecuador S.A.',
+      },
+      {
+        // Reserva con check-in hecho: chip largo "Check-in Realizado (Sí asistió)".
+        'reservation_id': 'RES-ASISTIDA-01',
+        'codigo_reserva': 'BKG-393637',
+        'nombreAlojamiento': _nombreLargo,
+        'checkin': '2026-12-06',
+        'checkout': '2026-12-08',
+        'total': 246,
+        'status': 'CONFIRMADO_ASISTIDO',
+        'proveedor': 'Loja',
       }
     ]);
   }
