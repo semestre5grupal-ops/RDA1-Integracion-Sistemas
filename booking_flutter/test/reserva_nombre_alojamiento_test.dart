@@ -77,4 +77,22 @@ void main() {
     final auto = Reserva.fromJson({'reservation_id': 'a1', 'nombre_alojamiento': 'Hotel'}, forcedVertical: 'autos');
     expect(auto.itemNombre, isNot(contains('Hotel')));
   });
+
+  test('una reserva de socio CANCELADO se trata como cancelada (sin botón de cancelar)', () {
+    final r = Reserva.fromJson({
+      'reservation_id': 's1',
+      'codigo_reserva': 'BKG-796552',
+      'status': 'CANCELADO',
+      'checkin': '2099-12-10',
+      'nombre_alojamiento': 'Movil Prueba Sam',
+    }, forcedVertical: 'alojamientos');
+    expect(r.esCancelada, isTrue);
+    expect(r.cancelable, isFalse);
+    expect(r.estadoDisplay, 'Cancelada');
+    final reservada = Reserva.fromJson({'reservation_id': 's2', 'status': 'RESERVADO', 'checkin': '2099-12-10'}, forcedVertical: 'alojamientos');
+    expect(reservada.esCancelada, isFalse);
+    expect(reservada.cancelable, isTrue);
+    // Otras verticales: igual que antes.
+    expect(Reserva.fromJson({'id': 'v', 'status': 'CANCELADO'}, forcedVertical: 'vuelos').esCancelada, isFalse);
+  });
 }

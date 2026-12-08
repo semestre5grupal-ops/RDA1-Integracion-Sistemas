@@ -28,7 +28,11 @@ class Reserva {
   /// enviaba antes. El título de hotel armado en [Reserva.fromJson] es solo para
   /// mostrar en pantalla y no cambia lo que recibe el backend.
   String get conceptoFactura => _conceptoOriginal ?? servicioNombre;
-  bool get esCancelada => estado.toUpperCase() == 'CANCELADA' || estado.toUpperCase() == 'CANCELLED';
+  bool get esCancelada =>
+      estado.toUpperCase() == 'CANCELADA' ||
+      estado.toUpperCase() == 'CANCELLED' ||
+      // Los hoteles de socios devuelven `CANCELADO` (alojamientos-socios-reservas.service.ts).
+      (estado.toUpperCase() == 'CANCELADO' && vertical.toLowerCase().contains('alojamiento'));
   bool get esAsistido => const [
         'CONFIRMADO_ASISTIDO',
         'CHECKED_IN',
