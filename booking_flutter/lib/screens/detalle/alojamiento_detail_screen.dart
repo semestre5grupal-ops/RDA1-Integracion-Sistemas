@@ -284,7 +284,11 @@ class _AlojamientoDetailScreenState extends State<AlojamientoDetailScreen> {
                           ],
                         ),
                       ),
-                      BookingRatingBadge(rating: _prop.rating, reviewsCount: _prop.reviewsCount > 0 ? _prop.reviewsCount : null),
+                      const SizedBox(width: 8),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.4),
+                        child: BookingRatingBadge(rating: _prop.rating, reviewsCount: _prop.reviewsCount > 0 ? _prop.reviewsCount : null),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -312,7 +316,7 @@ class _AlojamientoDetailScreenState extends State<AlojamientoDetailScreen> {
                             children: [
                               const Icon(Icons.check, size: 14, color: BookingColors.successGreen),
                               const SizedBox(width: 4),
-                              Text(am, style: const TextStyle(fontSize: 12)),
+                              Flexible(child: Text(am, style: const TextStyle(fontSize: 12))),
                             ],
                           ),
                         );
@@ -507,23 +511,36 @@ class _AlojamientoDetailScreenState extends State<AlojamientoDetailScreen> {
                               const SizedBox(height: 6),
 
                               // Capacidades y camas reales
-                              Row(
+                              // Wrap: capacidad y camas bajan a otra línea si no caben juntas.
+                              Wrap(
+                                spacing: 12,
+                                runSpacing: 4,
                                 children: [
-                                  const Icon(Icons.person, size: 16, color: BookingColors.textDark),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    'Máx: ${room.capacidadAdultos} adulto(s)${room.capacidadNinos > 0 ? ", ${room.capacidadNinos} niño(s)" : ""}',
-                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.person, size: 16, color: BookingColors.textDark),
+                                      const SizedBox(width: 4),
+                                      Flexible(
+                                        child: Text(
+                                          'Máx: ${room.capacidadAdultos} adulto(s)${room.capacidadNinos > 0 ? ", ${room.capacidadNinos} niño(s)" : ""}',
+                                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                  const SizedBox(width: 12),
-                                  const Icon(Icons.bed, size: 16, color: BookingColors.textMuted),
-                                  const SizedBox(width: 4),
-                                  Expanded(
-                                    child: Text(
-                                      room.descripcionCamas ?? '${room.camas} cama(s)',
-                                      style: const TextStyle(fontSize: 12, color: BookingColors.textMuted),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.bed, size: 16, color: BookingColors.textMuted),
+                                      const SizedBox(width: 4),
+                                      Flexible(
+                                        child: Text(
+                                          room.descripcionCamas ?? '${room.camas} cama(s)',
+                                          style: const TextStyle(fontSize: 12, color: BookingColors.textMuted),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),

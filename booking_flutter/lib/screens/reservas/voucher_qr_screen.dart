@@ -172,8 +172,9 @@ class _VoucherQrScreenState extends State<VoucherQrScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Fecha de servicio:', style: TextStyle(color: BookingColors.textMuted, fontSize: 13)),
-                        Text(reserva.fecha, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                        const Flexible(child: Text('Fecha de servicio:', style: TextStyle(color: BookingColors.textMuted, fontSize: 13))),
+                        const SizedBox(width: 12),
+                        Flexible(child: Text(reserva.fecha, textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13))),
                       ],
                     ),
                     if (reserva.hora != null && reserva.hora!.isNotEmpty) ...[
@@ -181,8 +182,9 @@ class _VoucherQrScreenState extends State<VoucherQrScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Horario reservado:', style: TextStyle(color: BookingColors.textMuted, fontSize: 13)),
-                          Text(reserva.hora!, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          const Flexible(child: Text('Horario reservado:', style: TextStyle(color: BookingColors.textMuted, fontSize: 13))),
+                          const SizedBox(width: 12),
+                          Flexible(child: Text(reserva.hora!, textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13))),
                         ],
                       ),
                     ],
@@ -190,10 +192,14 @@ class _VoucherQrScreenState extends State<VoucherQrScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Total pagado:', style: TextStyle(color: BookingColors.textMuted, fontSize: 13)),
-                        Text(
-                          'US\$ ${reserva.total.toStringAsFixed(2)}',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: BookingColors.primaryBlue),
+                        const Flexible(child: Text('Total pagado:', style: TextStyle(color: BookingColors.textMuted, fontSize: 13))),
+                        const SizedBox(width: 12),
+                        Flexible(
+                          child: Text(
+                            'US\$ ${reserva.total.toStringAsFixed(2)}',
+                            textAlign: TextAlign.end,
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: BookingColors.primaryBlue),
+                          ),
                         ),
                       ],
                     ),
@@ -201,16 +207,21 @@ class _VoucherQrScreenState extends State<VoucherQrScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Estado:', style: TextStyle(color: BookingColors.textMuted, fontSize: 13)),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: reserva.esCancelada ? BookingColors.errorRed.withValues(alpha: 0.1) : BookingColors.successGreen.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            reserva.estadoDisplay,
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: reserva.esCancelada ? BookingColors.errorRed : BookingColors.successGreen),
+                        const Flexible(child: Text('Estado:', style: TextStyle(color: BookingColors.textMuted, fontSize: 13))),
+                        const SizedBox(width: 12),
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: reserva.esCancelada ? BookingColors.errorRed.withValues(alpha: 0.1) : BookingColors.successGreen.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              reserva.estadoDisplay,
+                              textAlign: TextAlign.end,
+                              style: TextStyle(
+                                  fontSize: 12, fontWeight: FontWeight.bold, color: reserva.esCancelada ? BookingColors.errorRed : BookingColors.successGreen),
+                            ),
                           ),
                         ),
                       ],

@@ -695,16 +695,15 @@ class _AlojamientoCheckoutModalState extends State<AlojamientoCheckoutModal> {
         Text(a.direccion ?? a.ciudad, style: const TextStyle(fontSize: 13, color: _C.gris)),
         if (score > 0) ...[
           const SizedBox(height: 8),
-          Row(children: [
+          Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
               decoration: const BoxDecoration(
                   color: _C.azul, borderRadius: BorderRadius.only(topLeft: Radius.circular(4), topRight: Radius.circular(4), bottomRight: Radius.circular(4))),
               child: Text(score.toStringAsFixed(1), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
             ),
-            const SizedBox(width: 6),
             Text(scoreLabel, style: const TextStyle(color: _C.verde, fontWeight: FontWeight.w700)),
-            if (a.reviewsCount > 0) Text(' · ${a.reviewsCount} comentarios', style: const TextStyle(fontSize: 12, color: _C.gris)),
+            if (a.reviewsCount > 0) Text('· ${a.reviewsCount} comentarios', style: const TextStyle(fontSize: 12, color: _C.gris)),
           ]),
         ],
         if (a.amenidades.isNotEmpty) ...[
@@ -714,7 +713,7 @@ class _AlojamientoCheckoutModalState extends State<AlojamientoCheckoutModal> {
               Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(_iconoAmenidad(am), size: 13, color: const Color(0xFF4B5563)),
                 const SizedBox(width: 4),
-                Text(am, style: const TextStyle(fontSize: 12, color: Color(0xFF4B5563))),
+                Flexible(child: Text(am, style: const TextStyle(fontSize: 12, color: Color(0xFF4B5563)))),
               ]),
           ]),
         ],
@@ -1079,8 +1078,9 @@ class _AlojamientoCheckoutModalState extends State<AlojamientoCheckoutModal> {
             'Añade tu hora estimada de llegada',
             DropdownButtonFormField<String>(
               value: _horaLlegada,
+              isExpanded: true,
               decoration: _deco(),
-              items: [for (final h in _horasLlegada) DropdownMenuItem(value: h, child: Text(h.replaceAll(' - ', ' – ')))],
+              items: [for (final h in _horasLlegada) DropdownMenuItem(value: h, child: Text(h.replaceAll(' - ', ' – '), overflow: TextOverflow.ellipsis))],
               onChanged: (v) => setState(() => _horaLlegada = v ?? _horaLlegada),
             ),
           ),

@@ -273,11 +273,8 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
     setState(() {
       _cancellingIds.add(r.id);
       _cancellingIds.add(cancelKey);
-      final idx = _reservas.indexWhere((item) =>
-          item.id == r.id ||
-          item.id == cancelKey ||
-          (item.pnr != null && item.pnr == cancelKey) ||
-          (r.pnr != null && item.pnr == r.pnr));
+      final idx = _reservas
+          .indexWhere((item) => item.id == r.id || item.id == cancelKey || (item.pnr != null && item.pnr == cancelKey) || (r.pnr != null && item.pnr == r.pnr));
       if (idx != -1) {
         _reservas[idx] = _reservas[idx].copyWithEstado('CANCELLED');
       }
@@ -475,9 +472,7 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
   Widget _buildReservaCard(Reserva r) {
     final isVuelo = r.vertical.toLowerCase().contains('vuelo');
     final canCheckIn = isVuelo && !r.esCancelada && !r.esAsistido;
-    final statusColor = r.esCancelada
-        ? BookingColors.errorRed
-        : (r.esAsistido ? const Color(0xFF15803D) : BookingColors.successGreen);
+    final statusColor = r.esCancelada ? BookingColors.errorRed : (r.esAsistido ? const Color(0xFF15803D) : BookingColors.successGreen);
     final statusBg = r.esCancelada
         ? BookingColors.errorRed.withValues(alpha: 0.12)
         : (r.esAsistido ? const Color(0xFFDCFCE7) : BookingColors.successGreen.withValues(alpha: 0.12));
@@ -494,16 +489,21 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    Icon(_verticalIcon(r.vertical), size: 18, color: BookingColors.primaryBlue),
-                    const SizedBox(width: 6),
-                    Text(
-                      _verticalLabel(r.vertical).toUpperCase(),
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: BookingColors.primaryBlue),
-                    ),
-                  ],
+                Flexible(
+                  child: Row(
+                    children: [
+                      Icon(_verticalIcon(r.vertical), size: 18, color: BookingColors.primaryBlue),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          _verticalLabel(r.vertical).toUpperCase(),
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: BookingColors.primaryBlue),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                   decoration: BoxDecoration(
@@ -536,9 +536,7 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
                   const Icon(Icons.verified, size: 13, color: Color(0xFF15803D)),
                   const SizedBox(width: 4),
                   Text(
-                    r.vertical.contains('auto')
-                        ? '• Llaves entregadas (Servicio en curso)'
-                        : '• Asistencia confirmada (Sí asistió)',
+                    r.vertical.contains('auto') ? '• Llaves entregadas (Servicio en curso)' : '• Asistencia confirmada (Sí asistió)',
                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF15803D)),
                   ),
                 ],
@@ -550,7 +548,9 @@ class _MisReservasScreenState extends State<MisReservasScreen> with WidgetsBindi
               children: [
                 const Icon(Icons.confirmation_number_outlined, size: 14, color: BookingColors.actionBlue),
                 const SizedBox(width: 4),
-                Text('PNR / Código: ${r.pnr ?? r.id}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, fontFamily: 'monospace')),
+                Expanded(
+                  child: Text('PNR / Código: ${r.pnr ?? r.id}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, fontFamily: 'monospace')),
+                ),
               ],
             ),
             const SizedBox(height: 4),
