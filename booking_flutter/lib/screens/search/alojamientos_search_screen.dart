@@ -236,8 +236,9 @@ class _AlojamientosSearchScreenState extends State<AlojamientosSearchScreen> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Filtrar resultados', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                        const Expanded(child: Text('Filtrar resultados', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
                         Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             TextButton(
                               onPressed: () {
@@ -254,138 +255,142 @@ class _AlojamientosSearchScreenState extends State<AlojamientosSearchScreen> {
                   ),
                   const Divider(height: 1),
                   Expanded(
-                    child: ListView(
-                      padding: const EdgeInsets.all(20),
-                      children: [
-                        const Text('Tu presupuesto (por noche)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                        const SizedBox(height: 6),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text('US\$ 5', style: TextStyle(fontSize: 13, color: BookingColors.textMuted)),
-                            Text(
-                              _maxBudget >= _sinLimitePresupuesto ? 'US\$ 250+ (Sin límite)' : 'Hasta US\$ ${_maxBudget.round()} / noche',
-                              style: const TextStyle(fontWeight: FontWeight.bold, color: BookingColors.primaryBlue),
-                            ),
-                          ],
-                        ),
-                        Slider(
-                          value: _maxBudget,
-                          min: 20,
-                          max: _sinLimitePresupuesto,
-                          divisions: 23,
-                          activeColor: BookingColors.actionBlue,
-                          onChanged: (v) {
-                            setSheet(() => _maxBudget = v);
-                            setState(() {});
-                          },
-                        ),
-                        const Divider(height: 24),
-
-                        const Text('Tipo de alojamiento', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: ['Hoteles', 'Apartamentos', 'Hostales', 'Casas y Villas'].map((t) {
-                            final sel = _selectedTypes.contains(t);
-                            return FilterChip(
-                              label: Text(t),
-                              selected: sel,
-                              selectedColor: BookingColors.primaryBlue,
-                              labelStyle: TextStyle(color: sel ? Colors.white : BookingColors.textDark),
-                              onSelected: (_) => toggle(_selectedTypes, t),
+                    // Material propio: sin él, las casillas (CheckboxListTile) sobre el
+                    // Container blanco no pueden pintar la animación de toque.
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: ListView(
+                        padding: const EdgeInsets.all(20),
+                        children: [
+                          const Text('Tu presupuesto (por noche)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                          const SizedBox(height: 6),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text('US\$ 5', style: TextStyle(fontSize: 13, color: BookingColors.textMuted)),
+                              const SizedBox(width: 12),
+                              Flexible(
+                                child: Text(
+                                  _maxBudget >= _sinLimitePresupuesto ? 'US\$ 250+ (Sin límite)' : 'Hasta US\$ ${_maxBudget.round()} / noche',
+                                  textAlign: TextAlign.end,
+                                  style: const TextStyle(fontWeight: FontWeight.bold, color: BookingColors.primaryBlue),
+                                ),
+                              ),
+                            ],
+                          ),
+                          Slider(
+                            value: _maxBudget,
+                            min: 20,
+                            max: _sinLimitePresupuesto,
+                            divisions: 23,
+                            activeColor: BookingColors.actionBlue,
+                            onChanged: (v) {
+                              setSheet(() => _maxBudget = v);
+                              setState(() {});
+                            },
+                          ),
+                          const Divider(height: 24),
+                          const Text('Tipo de alojamiento', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: ['Hoteles', 'Apartamentos', 'Hostales', 'Casas y Villas'].map((t) {
+                              final sel = _selectedTypes.contains(t);
+                              return FilterChip(
+                                label: Text(t),
+                                selected: sel,
+                                selectedColor: BookingColors.primaryBlue,
+                                labelStyle: TextStyle(color: sel ? Colors.white : BookingColors.textDark),
+                                onSelected: (_) => toggle(_selectedTypes, t),
+                              );
+                            }).toList(),
+                          ),
+                          const Divider(height: 24),
+                          const Text('Estrellas', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            children: [5, 4, 3, 2].map((s) {
+                              final sel = _selectedStars.contains(s);
+                              return FilterChip(
+                                label: Text('$s ★'),
+                                selected: sel,
+                                selectedColor: BookingColors.accentYellow,
+                                onSelected: (_) {
+                                  setSheet(() {
+                                    if (sel) {
+                                      _selectedStars.remove(s);
+                                    } else {
+                                      _selectedStars.add(s);
+                                    }
+                                  });
+                                  setState(() {});
+                                },
+                              );
+                            }).toList(),
+                          ),
+                          const Divider(height: 24),
+                          const Text('Servicios e instalaciones', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                          const SizedBox(height: 6),
+                          ...[
+                            ('pool', 'Piscina'),
+                            ('wifi', 'WiFi gratis'),
+                            ('parking', 'Estacionamiento'),
+                            ('kitchen', 'Cocina / Kitchenette'),
+                            ('spa', 'Spa y bienestar'),
+                            ('gym', 'Gimnasio'),
+                            ('restaurant', 'Restaurante / Desayuno'),
+                          ].map((entry) {
+                            final sel = _selectedFacilities.contains(entry.$1);
+                            return CheckboxListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(entry.$2),
+                              value: sel,
+                              activeColor: BookingColors.primaryBlue,
+                              onChanged: (_) => toggle(_selectedFacilities, entry.$1),
                             );
-                          }).toList(),
-                        ),
-                        const Divider(height: 24),
-
-                        const Text('Estrellas', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          children: [5, 4, 3, 2].map((s) {
-                            final sel = _selectedStars.contains(s);
-                            return FilterChip(
-                              label: Text('$s ★'),
-                              selected: sel,
-                              selectedColor: BookingColors.accentYellow,
-                              onSelected: (_) {
-                                setSheet(() {
-                                  if (sel) {
-                                    _selectedStars.remove(s);
-                                  } else {
-                                    _selectedStars.add(s);
-                                  }
-                                });
-                                setState(() {});
-                              },
-                            );
-                          }).toList(),
-                        ),
-                        const Divider(height: 24),
-
-                        const Text('Servicios e instalaciones', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                        const SizedBox(height: 6),
-                        ...[
-                          ('pool', 'Piscina'),
-                          ('wifi', 'WiFi gratis'),
-                          ('parking', 'Estacionamiento'),
-                          ('kitchen', 'Cocina / Kitchenette'),
-                          ('spa', 'Spa y bienestar'),
-                          ('gym', 'Gimnasio'),
-                          ('restaurant', 'Restaurante / Desayuno'),
-                        ].map((entry) {
-                          final sel = _selectedFacilities.contains(entry.$1);
-                          return CheckboxListTile(
+                          }),
+                          const Divider(height: 24),
+                          const Text('Políticas de reserva', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                          CheckboxListTile(
                             dense: true,
                             contentPadding: EdgeInsets.zero,
-                            title: Text(entry.$2),
-                            value: sel,
-                            activeColor: BookingColors.primaryBlue,
-                            onChanged: (_) => toggle(_selectedFacilities, entry.$1),
-                          );
-                        }),
-                        const Divider(height: 24),
-
-                        const Text('Políticas de reserva', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                        CheckboxListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('Cancelación gratis (hasta 48h)'),
-                          value: _selectedPolicies.contains('freecancel'),
-                          activeColor: BookingColors.successGreen,
-                          onChanged: (_) => toggle(_selectedPolicies, 'freecancel'),
-                        ),
-                        CheckboxListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('Sin pago por adelantado'),
-                          value: _selectedPolicies.contains('noprepay'),
-                          activeColor: BookingColors.successGreen,
-                          onChanged: (_) => toggle(_selectedPolicies, 'noprepay'),
-                        ),
-                        const Divider(height: 24),
-
-                        const Text('Puntuación mínima de huéspedes', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          children: [9.0, 8.0, 7.0].map((sc) {
-                            final sel = _minReviewScore == sc;
-                            return ChoiceChip(
-                              label: Text('${sc.toStringAsFixed(0)}+'),
-                              selected: sel,
-                              selectedColor: BookingColors.primaryBlue,
-                              labelStyle: TextStyle(color: sel ? Colors.white : BookingColors.textDark),
-                              onSelected: (v) {
-                                setSheet(() => _minReviewScore = v ? sc : null);
-                                setState(() {});
-                              },
-                            );
-                          }).toList(),
-                        ),
-                      ],
+                            title: const Text('Cancelación gratis (hasta 48h)'),
+                            value: _selectedPolicies.contains('freecancel'),
+                            activeColor: BookingColors.successGreen,
+                            onChanged: (_) => toggle(_selectedPolicies, 'freecancel'),
+                          ),
+                          CheckboxListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Sin pago por adelantado'),
+                            value: _selectedPolicies.contains('noprepay'),
+                            activeColor: BookingColors.successGreen,
+                            onChanged: (_) => toggle(_selectedPolicies, 'noprepay'),
+                          ),
+                          const Divider(height: 24),
+                          const Text('Puntuación mínima de huéspedes', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            children: [9.0, 8.0, 7.0].map((sc) {
+                              final sel = _minReviewScore == sc;
+                              return ChoiceChip(
+                                label: Text('${sc.toStringAsFixed(0)}+'),
+                                selected: sel,
+                                selectedColor: BookingColors.primaryBlue,
+                                labelStyle: TextStyle(color: sel ? Colors.white : BookingColors.textDark),
+                                onSelected: (v) {
+                                  setSheet(() => _minReviewScore = v ? sc : null);
+                                  setState(() {});
+                                },
+                              );
+                            }).toList(),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   Padding(
@@ -672,76 +677,81 @@ class _AlojamientosSearchScreenState extends State<AlojamientosSearchScreen> {
                                     borderRadius: BorderRadius.circular(10),
                                     border: Border.all(color: Colors.grey.shade300),
                                   ),
-                                  child: SingleChildScrollView(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                          children: [
-                                            const Text('Filtrar por:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                                            if (_hasActiveFilters)
-                                              TextButton(onPressed: _resetAllFilters, child: const Text('Limpiar', style: TextStyle(fontSize: 12))),
-                                          ],
-                                        ),
-                                        const Divider(),
-                                        const Text('Presupuesto/noche', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                        Text(
-                                          _maxBudget >= _sinLimitePresupuesto ? 'Sin límite (\$250+)' : 'Hasta US\$ ${_maxBudget.round()}',
-                                          style: const TextStyle(fontSize: 12, color: BookingColors.actionBlue),
-                                        ),
-                                        Slider(
-                                          value: _maxBudget,
-                                          min: 20,
-                                          max: _sinLimitePresupuesto,
-                                          divisions: 23,
-                                          onChanged: (v) => setState(() => _maxBudget = v),
-                                        ),
-                                        const Divider(),
-                                        const Text('Tipo de alojamiento', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                        ...['Hoteles', 'Apartamentos', 'Hostales', 'Casas y Villas'].map((t) => CheckboxListTile(
-                                              dense: true,
-                                              contentPadding: EdgeInsets.zero,
-                                              value: _selectedTypes.contains(t),
-                                              title: Text(t, style: const TextStyle(fontSize: 12.5)),
-                                              onChanged: (v) => setState(() => v == true ? _selectedTypes.add(t) : _selectedTypes.remove(t)),
-                                            )),
-                                        const Divider(),
-                                        const Text('Categoría (estrellas)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                        Wrap(
-                                          spacing: 4,
-                                          children: [5, 4, 3].map((st) {
-                                            final sel = _selectedStars.contains(st);
-                                            return FilterChip(
-                                              label: Text('$st ★', style: TextStyle(fontSize: 11, color: sel ? Colors.white : BookingColors.textDark)),
-                                              selected: sel,
-                                              selectedColor: BookingColors.actionBlue,
-                                              onSelected: (_) => setState(() => sel ? _selectedStars.remove(st) : _selectedStars.add(st)),
-                                            );
-                                          }).toList(),
-                                        ),
-                                        const Divider(),
-                                        const Text('Servicios y políticas', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                        ...[
-                                          {'k': 'pool', 'l': 'Piscina'},
-                                          {'k': 'parking', 'l': 'Parqueadero'},
-                                          {'k': 'wifi', 'l': 'Wi-Fi gratis'},
-                                          {'k': 'kitchen', 'l': 'Cocina'},
-                                        ].map((f) => CheckboxListTile(
-                                              dense: true,
-                                              contentPadding: EdgeInsets.zero,
-                                              value: _selectedFacilities.contains(f['k']),
-                                              title: Text(f['l']!, style: const TextStyle(fontSize: 12.5)),
-                                              onChanged: (v) => setState(() => v == true ? _selectedFacilities.add(f['k']!) : _selectedFacilities.remove(f['k']!)),
-                                            )),
-                                        CheckboxListTile(
-                                          dense: true,
-                                          contentPadding: EdgeInsets.zero,
-                                          value: _selectedPolicies.contains('freecancel'),
-                                          title: const Text('Cancelación gratis (48h)', style: TextStyle(fontSize: 12.5)),
-                                          onChanged: (v) => setState(() => v == true ? _selectedPolicies.add('freecancel') : _selectedPolicies.remove('freecancel')),
-                                        ),
-                                      ],
+                                  child: Material(
+                                    type: MaterialType.transparency,
+                                    child: SingleChildScrollView(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              const Expanded(child: Text('Filtrar por:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15))),
+                                              if (_hasActiveFilters)
+                                                TextButton(onPressed: _resetAllFilters, child: const Text('Limpiar', style: TextStyle(fontSize: 12))),
+                                            ],
+                                          ),
+                                          const Divider(),
+                                          const Text('Presupuesto/noche', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                          Text(
+                                            _maxBudget >= _sinLimitePresupuesto ? 'Sin límite (\$250+)' : 'Hasta US\$ ${_maxBudget.round()}',
+                                            style: const TextStyle(fontSize: 12, color: BookingColors.actionBlue),
+                                          ),
+                                          Slider(
+                                            value: _maxBudget,
+                                            min: 20,
+                                            max: _sinLimitePresupuesto,
+                                            divisions: 23,
+                                            onChanged: (v) => setState(() => _maxBudget = v),
+                                          ),
+                                          const Divider(),
+                                          const Text('Tipo de alojamiento', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                          ...['Hoteles', 'Apartamentos', 'Hostales', 'Casas y Villas'].map((t) => CheckboxListTile(
+                                                dense: true,
+                                                contentPadding: EdgeInsets.zero,
+                                                value: _selectedTypes.contains(t),
+                                                title: Text(t, style: const TextStyle(fontSize: 12.5)),
+                                                onChanged: (v) => setState(() => v == true ? _selectedTypes.add(t) : _selectedTypes.remove(t)),
+                                              )),
+                                          const Divider(),
+                                          const Text('Categoría (estrellas)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                          Wrap(
+                                            spacing: 4,
+                                            children: [5, 4, 3].map((st) {
+                                              final sel = _selectedStars.contains(st);
+                                              return FilterChip(
+                                                label: Text('$st ★', style: TextStyle(fontSize: 11, color: sel ? Colors.white : BookingColors.textDark)),
+                                                selected: sel,
+                                                selectedColor: BookingColors.actionBlue,
+                                                onSelected: (_) => setState(() => sel ? _selectedStars.remove(st) : _selectedStars.add(st)),
+                                              );
+                                            }).toList(),
+                                          ),
+                                          const Divider(),
+                                          const Text('Servicios y políticas', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                          ...[
+                                            {'k': 'pool', 'l': 'Piscina'},
+                                            {'k': 'parking', 'l': 'Parqueadero'},
+                                            {'k': 'wifi', 'l': 'Wi-Fi gratis'},
+                                            {'k': 'kitchen', 'l': 'Cocina'},
+                                          ].map((f) => CheckboxListTile(
+                                                dense: true,
+                                                contentPadding: EdgeInsets.zero,
+                                                value: _selectedFacilities.contains(f['k']),
+                                                title: Text(f['l']!, style: const TextStyle(fontSize: 12.5)),
+                                                onChanged: (v) =>
+                                                    setState(() => v == true ? _selectedFacilities.add(f['k']!) : _selectedFacilities.remove(f['k']!)),
+                                              )),
+                                          CheckboxListTile(
+                                            dense: true,
+                                            contentPadding: EdgeInsets.zero,
+                                            value: _selectedPolicies.contains('freecancel'),
+                                            title: const Text('Cancelación gratis (48h)', style: TextStyle(fontSize: 12.5)),
+                                            onChanged: (v) =>
+                                                setState(() => v == true ? _selectedPolicies.add('freecancel') : _selectedPolicies.remove('freecancel')),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -790,9 +800,7 @@ class _AlojamientosSearchScreenState extends State<AlojamientosSearchScreen> {
     final isSaved = _wishlist.contains(prop.id);
     final noches = prop.nochesCotizadas ?? _nightsCount;
     final rooms = _occupancy.habitaciones;
-    final totalPrice = (prop.precioTotalCotizado != null)
-        ? (prop.precioTotalCotizado! * rooms)
-        : (prop.precioPorNoche * noches * rooms);
+    final totalPrice = (prop.precioTotalCotizado != null) ? (prop.precioTotalCotizado! * rooms) : (prop.precioPorNoche * noches * rooms);
     final originalPrice = (totalPrice * 1.15).round();
     final taxes = (totalPrice * 0.15).round();
     final libres = prop.habitacionesDisponibles;
@@ -894,16 +902,24 @@ class _AlojamientosSearchScreenState extends State<AlojamientosSearchScreen> {
                           ],
                         ),
                       ),
-                      BookingRatingBadge(rating: prop.rating, reviewsCount: prop.reviewsCount > 0 ? prop.reviewsCount : null),
+                      const SizedBox(width: 8),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.4),
+                        // FittedBox: si la puntuación no cabe en el 40 % del ancho se reduce
+                        // proporcionalmente, sin modificar el badge compartido con otras verticales.
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.topRight,
+                          child: BookingRatingBadge(rating: prop.rating, reviewsCount: prop.reviewsCount > 0 ? prop.reviewsCount : null),
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 10),
 
                   // Resumen de habitaciones, camas y capacidad
                   Text(
-                    prop.habitaciones.isNotEmpty
-                        ? prop.habitaciones.first.nombre
-                        : (prop.tipoAlojamiento ?? 'Habitación / Unidad disponible'),
+                    prop.habitaciones.isNotEmpty ? prop.habitaciones.first.nombre : (prop.tipoAlojamiento ?? 'Habitación / Unidad disponible'),
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: BookingColors.textDark),
                   ),
                   const SizedBox(height: 2),
@@ -928,9 +944,7 @@ class _AlojamientosSearchScreenState extends State<AlojamientosSearchScreen> {
                     Text(
                       libres <= 0
                           ? '¡Agotado para tus fechas!'
-                          : (libres <= 3
-                              ? '¡Solo queda(n) $libres habitación(es) disponible(s) para tus fechas!'
-                              : '$libres habitaciones disponibles'),
+                          : (libres <= 3 ? '¡Solo queda(n) $libres habitación(es) disponible(s) para tus fechas!' : '$libres habitaciones disponibles'),
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
@@ -941,49 +955,50 @@ class _AlojamientosSearchScreenState extends State<AlojamientosSearchScreen> {
 
                   const Divider(height: 20),
                   FilaPrecioAccion(
-                      precio: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '$noches ${noches == 1 ? "noche" : "noches"}, ${_occupancy.resumenTexto}',
-                            style: const TextStyle(fontSize: 11, color: BookingColors.textMuted),
-                          ),
-                          Row(
-                            children: [
-                              Text(
-                                'US\$ $originalPrice',
-                                style: const TextStyle(fontSize: 12, color: BookingColors.errorRed, decoration: TextDecoration.lineThrough),
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                'US\$ ${totalPrice.toStringAsFixed(0)}',
-                                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: BookingColors.textDark),
-                              ),
-                            ],
-                          ),
-                          Text(
-                            '+ US\$ $taxes de impuestos y cargos (15% IVA)',
-                            style: const TextStyle(fontSize: 11, color: BookingColors.textMuted),
-                          ),
-                        ],
-                      ),
-                      accion: ElevatedButton(
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => AlojamientoDetailScreen(
-                                alojamiento: prop,
-                                initialCheckIn: _checkIn,
-                                initialCheckOut: _checkOut,
-                                initialOccupancy: _occupancy,
-                              ),
+                    precio: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '$noches ${noches == 1 ? "noche" : "noches"}, ${_occupancy.resumenTexto}',
+                          style: const TextStyle(fontSize: 11, color: BookingColors.textMuted),
+                        ),
+                        Wrap(
+                          spacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.end,
+                          children: [
+                            Text(
+                              'US\$ $originalPrice',
+                              style: const TextStyle(fontSize: 12, color: BookingColors.errorRed, decoration: TextDecoration.lineThrough),
                             ),
-                          );
-                        },
-                        style: ElevatedButton.styleFrom(backgroundColor: BookingColors.actionBlue),
-                        child: const Text('Ver disponibilidad >', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
-                      ),
+                            Text(
+                              'US\$ ${totalPrice.toStringAsFixed(0)}',
+                              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: BookingColors.textDark),
+                            ),
+                          ],
+                        ),
+                        Text(
+                          '+ US\$ $taxes de impuestos y cargos (15% IVA)',
+                          style: const TextStyle(fontSize: 11, color: BookingColors.textMuted),
+                        ),
+                      ],
+                    ),
+                    accion: ElevatedButton(
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => AlojamientoDetailScreen(
+                              alojamiento: prop,
+                              initialCheckIn: _checkIn,
+                              initialCheckOut: _checkOut,
+                              initialOccupancy: _occupancy,
+                            ),
+                          ),
+                        );
+                      },
+                      style: ElevatedButton.styleFrom(backgroundColor: BookingColors.actionBlue),
+                      child: const Text('Ver disponibilidad >', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
+                    ),
                   ),
                 ],
               ),
@@ -1000,9 +1015,8 @@ class _AlojamientosSearchScreenState extends State<AlojamientosSearchScreen> {
       children: [
         const Icon(Icons.check, size: 14, color: BookingColors.successGreen),
         const SizedBox(width: 3),
-        Text(text, style: const TextStyle(fontSize: 11, color: BookingColors.successGreen, fontWeight: FontWeight.bold)),
+        Flexible(child: Text(text, style: const TextStyle(fontSize: 11, color: BookingColors.successGreen, fontWeight: FontWeight.bold))),
       ],
     );
   }
 }
-

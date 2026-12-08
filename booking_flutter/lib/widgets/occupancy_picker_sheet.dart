@@ -84,9 +84,11 @@ class OccupancyPickerSheet {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
-                          'Huéspedes y habitaciones',
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: BookingColors.textDark),
+                        const Expanded(
+                          child: Text(
+                            'Huéspedes y habitaciones',
+                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: BookingColors.textDark),
+                          ),
                         ),
                         IconButton(
                           icon: const Icon(Icons.close, color: BookingColors.textMuted),
@@ -95,7 +97,6 @@ class OccupancyPickerSheet {
                       ],
                     ),
                     const Divider(height: 20),
-
                     _buildStepperRow(
                       title: 'Adultos',
                       subtitle: '18 años o más',
@@ -108,7 +109,6 @@ class OccupancyPickerSheet {
                       }),
                     ),
                     const SizedBox(height: 14),
-
                     _buildStepperRow(
                       title: 'Niños',
                       subtitle: 'De 0 a 17 años',
@@ -117,7 +117,6 @@ class OccupancyPickerSheet {
                       max: 10,
                       onChanged: cambiarNinos,
                     ),
-
                     if (edades.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       Container(
@@ -143,6 +142,7 @@ class OccupancyPickerSheet {
                                   width: 145,
                                   child: DropdownButtonFormField<int>(
                                     value: edades[idx] ?? 8,
+                                    isExpanded: true,
                                     decoration: InputDecoration(
                                       labelText: 'Niño ${idx + 1}',
                                       filled: true,
@@ -153,7 +153,7 @@ class OccupancyPickerSheet {
                                     items: List.generate(18, (age) {
                                       return DropdownMenuItem(
                                         value: age,
-                                        child: Text('$age ${age == 1 ? 'año' : 'años'}', style: const TextStyle(fontSize: 13)),
+                                        child: Text('$age ${age == 1 ? 'año' : 'años'}', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
                                       );
                                     }),
                                     onChanged: (val) => setModalState(() {
@@ -169,7 +169,6 @@ class OccupancyPickerSheet {
                       ),
                     ],
                     const SizedBox(height: 14),
-
                     _buildStepperRow(
                       title: 'Habitaciones',
                       subtitle: 'Total de cuartos requeridos',
@@ -181,12 +180,10 @@ class OccupancyPickerSheet {
                         errorMsg = null;
                       }),
                     ),
-
                     if (errorMsg != null) ...[
                       const SizedBox(height: 10),
                       Text(errorMsg!, style: const TextStyle(color: BookingColors.errorRed, fontSize: 12, fontWeight: FontWeight.bold)),
                     ],
-
                     const SizedBox(height: 20),
                     SizedBox(
                       width: double.infinity,
@@ -235,13 +232,16 @@ class OccupancyPickerSheet {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: BookingColors.textDark)),
-            Text(subtitle, style: const TextStyle(fontSize: 12, color: BookingColors.textMuted)),
-          ],
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: BookingColors.textDark)),
+              Text(subtitle, style: const TextStyle(fontSize: 12, color: BookingColors.textMuted)),
+            ],
+          ),
         ),
+        const SizedBox(width: 8),
         Row(
           children: [
             _circleStepperBtn(
@@ -289,4 +289,3 @@ class OccupancyPickerSheet {
     );
   }
 }
-

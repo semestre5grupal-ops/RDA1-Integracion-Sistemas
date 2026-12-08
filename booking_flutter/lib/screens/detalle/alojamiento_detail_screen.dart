@@ -284,7 +284,17 @@ class _AlojamientoDetailScreenState extends State<AlojamientoDetailScreen> {
                           ],
                         ),
                       ),
-                      BookingRatingBadge(rating: _prop.rating, reviewsCount: _prop.reviewsCount > 0 ? _prop.reviewsCount : null),
+                      const SizedBox(width: 8),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.4),
+                        // FittedBox: si la puntuación no cabe en el 40 % del ancho se reduce
+                        // proporcionalmente, sin modificar el badge compartido con otras verticales.
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.topRight,
+                          child: BookingRatingBadge(rating: _prop.rating, reviewsCount: _prop.reviewsCount > 0 ? _prop.reviewsCount : null),
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -312,7 +322,7 @@ class _AlojamientoDetailScreenState extends State<AlojamientoDetailScreen> {
                             children: [
                               const Icon(Icons.check, size: 14, color: BookingColors.successGreen),
                               const SizedBox(width: 4),
-                              Text(am, style: const TextStyle(fontSize: 12)),
+                              Flexible(child: Text(am, style: const TextStyle(fontSize: 12))),
                             ],
                           ),
                         );
@@ -334,8 +344,10 @@ class _AlojamientoDetailScreenState extends State<AlojamientoDetailScreen> {
                       children: [
                         const Text('Normas de la casa', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                         const SizedBox(height: 8),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          spacing: 12,
+                          runSpacing: 4,
                           children: [
                             Text('Check-in: desde ${_prop.checkinDesde}', style: const TextStyle(fontSize: 12)),
                             Text('Check-out: hasta ${_prop.checkoutHasta}', style: const TextStyle(fontSize: 12)),
@@ -505,23 +517,36 @@ class _AlojamientoDetailScreenState extends State<AlojamientoDetailScreen> {
                               const SizedBox(height: 6),
 
                               // Capacidades y camas reales
-                              Row(
+                              // Wrap: capacidad y camas bajan a otra línea si no caben juntas.
+                              Wrap(
+                                spacing: 12,
+                                runSpacing: 4,
                                 children: [
-                                  const Icon(Icons.person, size: 16, color: BookingColors.textDark),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    'Máx: ${room.capacidadAdultos} adulto(s)${room.capacidadNinos > 0 ? ", ${room.capacidadNinos} niño(s)" : ""}',
-                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.person, size: 16, color: BookingColors.textDark),
+                                      const SizedBox(width: 4),
+                                      Flexible(
+                                        child: Text(
+                                          'Máx: ${room.capacidadAdultos} adulto(s)${room.capacidadNinos > 0 ? ", ${room.capacidadNinos} niño(s)" : ""}',
+                                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                  const SizedBox(width: 12),
-                                  const Icon(Icons.bed, size: 16, color: BookingColors.textMuted),
-                                  const SizedBox(width: 4),
-                                  Expanded(
-                                    child: Text(
-                                      room.descripcionCamas ?? '${room.camas} cama(s)',
-                                      style: const TextStyle(fontSize: 12, color: BookingColors.textMuted),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.bed, size: 16, color: BookingColors.textMuted),
+                                      const SizedBox(width: 4),
+                                      Flexible(
+                                        child: Text(
+                                          room.descripcionCamas ?? '${room.camas} cama(s)',
+                                          style: const TextStyle(fontSize: 12, color: BookingColors.textMuted),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
@@ -536,7 +561,10 @@ class _AlojamientoDetailScreenState extends State<AlojamientoDetailScreen> {
                                     children: [
                                       const Icon(Icons.restaurant, size: 14, color: BookingColors.successGreen),
                                       const SizedBox(width: 4),
-                                      Text(room.mealPlan, style: const TextStyle(fontSize: 12, color: BookingColors.successGreen, fontWeight: FontWeight.w600)),
+                                      Flexible(
+                                        child: Text(room.mealPlan,
+                                            style: const TextStyle(fontSize: 12, color: BookingColors.successGreen, fontWeight: FontWeight.w600)),
+                                      ),
                                     ],
                                   ),
                                   Row(
@@ -548,7 +576,7 @@ class _AlojamientoDetailScreenState extends State<AlojamientoDetailScreen> {
                                         color: room.reembolsable ? BookingColors.successGreen : BookingColors.textMuted,
                                       ),
                                       const SizedBox(width: 4),
-                                      Text(room.cancellationText, style: const TextStyle(fontSize: 11)),
+                                      Flexible(child: Text(room.cancellationText, style: const TextStyle(fontSize: 11))),
                                     ],
                                   ),
                                 ],
@@ -565,28 +593,33 @@ class _AlojamientoDetailScreenState extends State<AlojamientoDetailScreen> {
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'US\$ ${room.price.toStringAsFixed(2)}',
-                                        style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: BookingColors.textDark),
-                                      ),
-                                      Text(
-                                        '$_nights noche(s) (US\$ ${room.pricePerNight.toStringAsFixed(2)}/noche) + 15% IVA',
-                                        style: const TextStyle(fontSize: 11, color: BookingColors.textMuted),
-                                      ),
-                                      Text(
-                                        '${room.availableRooms} disponible(s)',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                          color: room.availableRooms <= 2 ? BookingColors.errorRed : BookingColors.successGreen,
+                                  // Expanded: el texto del desglose se parte en líneas en vez de
+                                  // empujar el selector −/+ fuera de la tarjeta en pantallas angostas.
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'US\$ ${room.price.toStringAsFixed(2)}',
+                                          style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: BookingColors.textDark),
                                         ),
-                                      ),
-                                    ],
+                                        Text(
+                                          '$_nights noche(s) (US\$ ${room.pricePerNight.toStringAsFixed(2)}/noche) + 15% IVA',
+                                          style: const TextStyle(fontSize: 11, color: BookingColors.textMuted),
+                                        ),
+                                        Text(
+                                          '${room.availableRooms} disponible(s)',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                            color: room.availableRooms <= 2 ? BookingColors.errorRed : BookingColors.successGreen,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                   Row(
+                                    mainAxisSize: MainAxisSize.min,
                                     children: [
                                       IconButton(
                                         onPressed: qty > 0

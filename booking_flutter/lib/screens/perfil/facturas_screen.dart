@@ -171,7 +171,7 @@ class _FacturasScreenState extends State<FacturasScreen> {
                     try {
                       await BookingServices.enviarFacturaPorCorreo(
                         pnr: reserva.pnr ?? reserva.id,
-                        concepto: reserva.itemNombre,
+                        concepto: reserva.conceptoFactura,
                         token: auth.token,
                       );
                       if (context.mounted) {

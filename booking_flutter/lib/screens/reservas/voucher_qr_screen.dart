@@ -58,6 +58,9 @@ class _VoucherQrScreenState extends State<VoucherQrScreen> {
   Widget build(BuildContext context) {
     final reserva = widget.reserva;
     final pnr = reserva.pnr ?? reserva.id;
+    // Ajustes de textos largos SOLO en vouchers de alojamiento.
+    final aloj = reserva.vertical.toLowerCase().contains('alojamiento');
+    final fin = aloj ? TextAlign.end : null;
 
     return Scaffold(
       backgroundColor: BookingColors.backgroundLight,
@@ -169,40 +172,34 @@ class _VoucherQrScreenState extends State<VoucherQrScreen> {
                     ],
 
                     // Detalles del servicio
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text('Fecha de servicio:', style: TextStyle(color: BookingColors.textMuted, fontSize: 13)),
-                        Text(reserva.fecha, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                      ],
+                    _fila(
+                      aloj,
+                      const Text('Fecha de servicio:', style: TextStyle(color: BookingColors.textMuted, fontSize: 13)),
+                      Text(reserva.fecha, textAlign: fin, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                     ),
                     if (reserva.hora != null && reserva.hora!.isNotEmpty) ...[
                       const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text('Horario reservado:', style: TextStyle(color: BookingColors.textMuted, fontSize: 13)),
-                          Text(reserva.hora!, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                        ],
+                      _fila(
+                        aloj,
+                        const Text('Horario reservado:', style: TextStyle(color: BookingColors.textMuted, fontSize: 13)),
+                        Text(reserva.hora!, textAlign: fin, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                       ),
                     ],
                     const SizedBox(height: 8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text('Total pagado:', style: TextStyle(color: BookingColors.textMuted, fontSize: 13)),
-                        Text(
-                          'US\$ ${reserva.total.toStringAsFixed(2)}',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: BookingColors.primaryBlue),
-                        ),
-                      ],
+                    _fila(
+                      aloj,
+                      const Text('Total pagado:', style: TextStyle(color: BookingColors.textMuted, fontSize: 13)),
+                      Text(
+                        'US\$ ${reserva.total.toStringAsFixed(2)}',
+                        textAlign: fin,
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: BookingColors.primaryBlue),
+                      ),
                     ),
                     const SizedBox(height: 8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text('Estado:', style: TextStyle(color: BookingColors.textMuted, fontSize: 13)),
-                        Container(
+                    _fila(
+                      aloj,
+                      const Text('Estado:', style: TextStyle(color: BookingColors.textMuted, fontSize: 13)),
+                      Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
                             color: reserva.esCancelada ? BookingColors.errorRed.withValues(alpha: 0.1) : BookingColors.successGreen.withValues(alpha: 0.1),
@@ -210,10 +207,10 @@ class _VoucherQrScreenState extends State<VoucherQrScreen> {
                           ),
                           child: Text(
                             reserva.estadoDisplay,
+                            textAlign: fin,
                             style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: reserva.esCancelada ? BookingColors.errorRed : BookingColors.successGreen),
                           ),
                         ),
-                      ],
                     ),
                     const Divider(height: 28),
 
@@ -257,6 +254,15 @@ class _VoucherQrScreenState extends State<VoucherQrScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  /// Fila "etiqueta: valor". En alojamiento ambos lados se parten en líneas
+  /// (Flexible) para no salirse; en las demás verticales es la fila original.
+  Widget _fila(bool aloj, Widget etiqueta, Widget valor) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: aloj ? [Flexible(child: etiqueta), const SizedBox(width: 12), Flexible(child: valor)] : [etiqueta, valor],
     );
   }
 }
