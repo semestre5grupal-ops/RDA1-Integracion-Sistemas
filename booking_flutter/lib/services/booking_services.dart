@@ -749,6 +749,8 @@ class BookingServices {
     final cleanEmail = (email ?? '').trim().toLowerCase();
     final cleanCedula = (cedula ?? '').trim();
     final Map<String, Reserva> apiItems = {};
+    // true si el servidor respondió la lista de alojamientos de esta cuenta.
+    var alojamientosDelServidor = false;
 
     // Reservas que este teléfono sabe que son del usuario (las guardó al reservar)
     // o que coinciden con su correo / cédula-licencia de sesión.
@@ -805,7 +807,10 @@ class BookingServices {
           if (res.statusCode == 200) {
             final data = jsonDecode(res.body);
             final list = data is List ? data : (data['data'] ?? []);
-            if (list is List) mergeList(list, 'alojamientos');
+            if (list is List) {
+              mergeList(list, 'alojamientos');
+              alojamientosDelServidor = true;
+            }
           }
         } catch (_) {}
       }(),
@@ -887,6 +892,14 @@ class BookingServices {
 
     // 2. Reservas en memoria local (persisten incluso si la API estuviera inaccesible)
     for (final r in _reservasEnMemoria) {
+      // Alojamientos: si el servidor ya respondió, manda él. Una copia local que el
+      // servidor no tiene es de otra cuenta o ya no existe; solo se deja unos minutos
+      // por si la reserva recién hecha todavía se está confirmando con el hotel.
+      if (alojamientosDelServidor &&
+          r.vertical.toLowerCase().contains('alojamiento') &&
+          DateTime.now().difference(r.fechaCreacion) > const Duration(minutes: 15)) {
+        continue;
+      }
       addReservaUnica(r);
     }
 
