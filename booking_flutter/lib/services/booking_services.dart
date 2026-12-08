@@ -1291,7 +1291,9 @@ class BookingServices {
       body: {
         'pdfBase64': pdfBase64,
         'pnr': pnr,
-        'concepto': concepto,
+        // FacturaEnvioDto: @MaxLength(200). Recorte igual que envioFactura.js de la web,
+        // para que un nombre de hotel largo no haga fallar el envío con un 400.
+        'concepto': concepto.length > 200 ? concepto.substring(0, 200) : concepto,
       },
       token: token,
       timeout: ApiConfig.sagaTimeout,

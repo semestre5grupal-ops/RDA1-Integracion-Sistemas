@@ -1,4 +1,10 @@
+import 'dart:convert';
+
 import 'package:booking_flutter/models/reserva.dart';
+import 'package:booking_flutter/services/api_client.dart';
+import 'package:booking_flutter/services/booking_services.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Forma real de GET /alojamientos/reservations (buildReservaResponse y
@@ -46,5 +52,25 @@ void main() {
 
   test('sin nombre_alojamiento conserva el comportamiento anterior', () {
     expect(Reserva.fromJson({'reservation_id': 'b4'}, forcedVertical: 'alojamientos').servicioNombre, 'Reserva de Alojamiento');
+  });
+
+  test('el concepto de la factura nunca supera los 200 caracteres del DTO', () async {
+    Map<String, dynamic>? enviado;
+    ApiClient.configureAuth(client: MockClient((req) async {
+      enviado = jsonDecode(req.body) as Map<String, dynamic>;
+      return http.Response('{}', 200, headers: {'content-type': 'application/json'});
+    }));
+    addTearDown(ApiClient.resetConfig);
+    final largo = Reserva.fromJson({
+      'reservation_id': 'b5',
+      'nombre_alojamiento': 'H' * 180,
+      'tipo_habitacion': {'nombre': 'Suite ' * 10},
+      'huespedes': 2,
+    }, forcedVertical: 'alojamientos');
+    expect(largo.itemNombre.length, greaterThan(200));
+    await BookingServices.enviarFacturaPorCorreo(pnr: 'BKG-1', concepto: largo.itemNombre);
+    expect((enviado!['concepto'] as String).length, 200);
+    await BookingServices.enviarFacturaPorCorreo(pnr: 'BKG-1', concepto: 'Corto');
+    expect(enviado!['concepto'], 'Corto');
   });
 }
