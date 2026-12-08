@@ -913,7 +913,7 @@ class BookingServices {
               if (idx != -1) {
                 results[idx] = results[idx].copyWithEstado('CONFIRMADO_ASISTIDO');
               }
-            } else if (st == 'CANCELLED' || st == 'CANCELADA') {
+            } else if (st == 'CANCELLED' || st == 'CANCELADA' || (st == 'CANCELADO' && item.vertical.toLowerCase().contains('alojamiento'))) {
               await marcarCanceladoLocal(item.id, pnr: item.pnr);
               final idx = results.indexWhere((x) => x.id == item.id || (item.pnr != null && x.pnr == item.pnr));
               if (idx != -1) {
@@ -943,8 +943,10 @@ class BookingServices {
     String? token,
     String reason = 'Cancelación solicitada por el cliente',
   }) async {
-    final targetCode = (pnr != null && pnr.isNotEmpty) ? pnr : id;
     final v = vertical.toLowerCase();
+    // Alojamientos: el backend busca la reserva por su id (`reservation_id`, UUID),
+    // igual que la web; con el código BKG-… las reservas propias no se encontraban.
+    final targetCode = v.contains('alojamiento') && id.isNotEmpty ? id : ((pnr != null && pnr.isNotEmpty) ? pnr : id);
     var ok = false;
 
     if (v.contains('vuelo')) {
