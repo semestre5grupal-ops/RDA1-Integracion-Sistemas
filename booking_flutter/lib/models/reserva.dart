@@ -19,18 +19,15 @@ class Reserva {
   final String? detalleExtra;
   final DateTime fechaCreacion;
   final DateTime fechaServicio;
+  final String? _conceptoOriginal;
 
   String get itemNombre => servicioNombre;
   String get tipo => vertical;
 
-  /// Concepto para `POST /facturas/enviar` (`@MaxLength(200)` en el DTO). Solo
-  /// alojamiento lo recorta, porque su título incluye habitación y huéspedes;
-  /// las demás verticales envían su nombre tal cual.
-  String get conceptoFactura {
-    final n = itemNombre;
-    if (!vertical.toLowerCase().contains('alojamiento') || n.length <= 200) return n;
-    return '${n.substring(0, 199)}…';
-  }
+  /// Concepto para `POST /facturas/enviar`: exactamente el mismo texto que se
+  /// enviaba antes. El título de hotel armado en [Reserva.fromJson] es solo para
+  /// mostrar en pantalla y no cambia lo que recibe el backend.
+  String get conceptoFactura => _conceptoOriginal ?? servicioNombre;
   bool get esCancelada => estado.toUpperCase() == 'CANCELADA' || estado.toUpperCase() == 'CANCELLED';
   bool get esAsistido => const [
         'CONFIRMADO_ASISTIDO',
@@ -67,7 +64,8 @@ class Reserva {
     this.detalleExtra,
     required this.fechaCreacion,
     required this.fechaServicio,
-  });
+    String? conceptoOriginal,
+  }) : _conceptoOriginal = conceptoOriginal;
 
   factory Reserva.fromJson(Map<String, dynamic> json, {String? forcedVertical}) {
     final vert = forcedVertical ??
@@ -112,7 +110,6 @@ class Reserva {
     }
 
     String nombre = json['servicio_nombre']?.toString() ??
-        tituloAlojamiento ??
         json['nombreAlojamiento']?.toString() ??
         json['titulo']?.toString() ??
         json['nombre']?.toString() ??
@@ -134,6 +131,10 @@ class Reserva {
                   ? 'Reserva de Alojamiento'
                   : 'Actividad Turística';
     }
+
+    // [nombre] es el de siempre (y el que va en la factura); el título de hotel
+    // solo reemplaza lo que se muestra cuando no llega `servicio_nombre`.
+    final nombreMostrado = json['servicio_nombre'] == null && tituloAlojamiento != null ? tituloAlojamiento : nombre;
 
     final checkinStr = json['checkin'] is String ? json['checkin'].toString() : null;
     final checkoutStr = json['checkout'] is String ? json['checkout'].toString() : null;
@@ -165,7 +166,7 @@ class Reserva {
     return Reserva(
       id: resId.isNotEmpty ? resId : pnrVal,
       vertical: vert,
-      servicioNombre: nombre,
+      servicioNombre: nombreMostrado,
       proveedor: json['proveedor']?.toString() ?? json['proveedor_codigo']?.toString() ?? json['destino']?.toString(),
       fecha: fechaStr.isNotEmpty ? fechaStr : created.toIso8601String().split('T').first,
       hora: json['hora']?.toString() ?? json['pickup_time']?.toString() ?? json['time']?.toString(),
@@ -182,6 +183,7 @@ class Reserva {
       imagenUrl: json['photoUrl']?.toString() ?? (esAloj ? json['photo_url']?.toString() : null) ?? json['foto_url']?.toString(),
       fechaCreacion: created,
       fechaServicio: serviceDate,
+      conceptoOriginal: nombreMostrado == nombre ? null : nombre,
     );
   }
 
@@ -213,6 +215,7 @@ class Reserva {
       detalleExtra: detalleExtra,
       fechaCreacion: fechaCreacion,
       fechaServicio: fechaServicio,
+      conceptoOriginal: _conceptoOriginal,
     );
   }
 

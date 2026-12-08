@@ -49,16 +49,19 @@ void main() {
     expect(Reserva.fromJson({'reservation_id': 'b4'}, forcedVertical: 'alojamientos').servicioNombre, 'Reserva de Alojamiento');
   });
 
-  test('el concepto de la factura de alojamiento nunca supera los 200 caracteres del DTO', () {
-    final largo = Reserva.fromJson({
+  test('la factura envía el mismo concepto que main, aunque la pantalla muestre el título del hotel', () {
+    final r = Reserva.fromJson({
       'reservation_id': 'b5',
-      'nombre_alojamiento': 'H' * 180,
-      'tipo_habitacion': {'nombre': 'Suite ' * 10},
+      'nombre_alojamiento': 'Hotel Andino',
+      'tipo_habitacion': {'nombre': 'Suite'},
       'huespedes': 2,
     }, forcedVertical: 'alojamientos');
-    expect(largo.itemNombre.length, greaterThan(200));
-    expect(largo.conceptoFactura.length, 200);
-    expect(largo.conceptoFactura, startsWith('H' * 180));
+    expect(r.itemNombre, 'Hotel Andino · Suite (2 personas)');
+    expect(r.conceptoFactura, 'Reserva de Alojamiento'); // lo mismo que enviaba main
+    expect(r.copyWithEstado('CANCELLED').conceptoFactura, 'Reserva de Alojamiento');
+    final conServicio = Reserva.fromJson({'reservation_id': 'b6', 'servicio_nombre': 'Hab. 12', 'nombre_alojamiento': 'Hotel'}, forcedVertical: 'alojamientos');
+    expect(conServicio.itemNombre, 'Hab. 12');
+    expect(conServicio.conceptoFactura, 'Hab. 12');
   });
 
   test('las demás verticales no cambian: ni nombre ni concepto', () {
