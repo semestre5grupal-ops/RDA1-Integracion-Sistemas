@@ -635,6 +635,6 @@ Azure App Service no puede alojar Jaeger, así que los spans se mandan a un back
 | `OTEL_ENABLED` | `true` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | URL OTLP HTTP del proveedor (sin `/v1/traces`; el código lo agrega) |
 | `OTEL_EXPORTER_OTLP_HEADERS` | Credencial del proveedor, p. ej. `Authorization=Basic <token>` (el exporter de OpenTelemetry la lee sola) |
-| `OTEL_TRACES_SAMPLER_ARG` | `0.1` en producción (10 %) para no gastar cuota |
+| `OTEL_TRACES_SAMPLER` + `OTEL_TRACES_SAMPLER_ARG` | `parentbased_traceidratio` y `0.1` (10 % de las trazas) para no gastar cuota; sin `OTEL_TRACES_SAMPLER` el ratio no se aplica y se envía el 100 % |
 
 Opciones: **Grafana Cloud** (plan gratuito con Tempo; se ve en *Explore → Tempo*), **Jaeger en una VM** (p. ej. el contenedor de GCE de [`deploy/docker-compose.yml`](deploy/docker-compose.yml) exponiendo 4318 detrás de Caddy) o **Azure Application Insights** (requiere su propio exporter/distro). Si algo falla al arrancar, la API sigue funcionando y solo avisa `[otel] no se pudo iniciar` en consola.
