@@ -42,7 +42,17 @@ class BookingApp extends StatelessWidget {
               onRefreshToken: () => auth.renovarTokenSiAplica(),
               onUnauthorized: () async {
                 await auth.purgarSesionPorExpiracion();
-                navigatorKey.currentState?.pushNamedAndRemoveUntil('/login', (_) => false);
+                // Se deja la pantalla principal debajo del login: al entrar de nuevo se vuelve a
+                // ella (antes se borraba todo y al iniciar sesión quedaba la pantalla en negro).
+                final nav = navigatorKey.currentState;
+                if (nav == null || LoginScreen.abierto) return;
+                nav.pushNamedAndRemoveUntil('/login', (r) => r.isFirst);
+                final ctx = navigatorKey.currentContext;
+                if (ctx != null) {
+                  ScaffoldMessenger.maybeOf(ctx)?.showSnackBar(
+                    const SnackBar(content: Text('Tu sesión expiró. Inicia sesión otra vez para continuar.')),
+                  );
+                }
               },
             );
             return auth;

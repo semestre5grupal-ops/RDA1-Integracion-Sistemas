@@ -2,9 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../theme/booking_colors.dart';
+import '../main_shell.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
+  /// true mientras el login está abierto: un 401 repetido no abre otro encima.
+  static bool abierto = false;
+
   final String? redirectMessage;
 
   const LoginScreen({super.key, this.redirectMessage});
@@ -14,6 +18,12 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  @override
+  void initState() {
+    super.initState();
+    LoginScreen.abierto = true;
+  }
+
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
 
@@ -25,6 +35,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   void dispose() {
+    LoginScreen.abierto = false;
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
     super.dispose();
@@ -77,7 +88,14 @@ class _LoginScreenState extends State<LoginScreen> {
             backgroundColor: BookingColors.successGreen,
           ),
         );
-        Navigator.pop(context);
+        // Si el login es la única pantalla (sesión caducada), se vuelve al inicio en vez
+        // de cerrar la última pantalla y dejar la app en negro.
+        final nav = Navigator.of(context);
+        if (nav.canPop()) {
+          nav.pop();
+        } else {
+          nav.pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const MainShell()), (_) => false);
+        }
       } else if (mounted) {
         setState(() {
           // Mensaje del proveedor (credenciales inválidas, correo sin confirmar, red…).

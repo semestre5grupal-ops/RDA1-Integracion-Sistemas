@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -178,12 +179,50 @@ class AuthProvider extends ChangeNotifier {
     if (_expiresAt != null && _expiresAt! <= ahora + 30) {
       final renovada = await _renovarSesion();
       if (!renovada) await _cerrarLocal();
+    } else {
+      _programarRenovacion();
     }
     notifyListeners();
   }
 
+  // Una sola renovación a la vez: Supabase rota el refresh token en cada uso, así que
+  // varias pantallas pidiendo renovar al mismo tiempo (p. ej. Mis Reservas con 4
+  // fuentes) gastaban el mismo token y la segunda cerraba la sesión.
+  Future<bool>? _renovando;
+  Timer? _timerRenovar;
+
+  Future<bool> _renovarSesion() => _renovando ??= _renovarSesionUnaVez().whenComplete(() => _renovando = null);
+
+  /// Renueva sola la sesión 2 minutos antes de que venza (el token de Supabase dura 1 hora),
+  /// así la persona no es enviada al login en medio de una compra.
+  void _programarRenovacion() {
+    _timerRenovar?.cancel();
+    final exp = _expiresAt;
+    if (exp == null || _refreshToken == null) return;
+    final ahora = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final espera = exp - ahora - 120;
+    _timerRenovar = Timer(Duration(seconds: espera < 5 ? 5 : espera), () async {
+      if (_token == null) return;
+      if (await _renovarSesion()) notifyListeners();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timerRenovar?.cancel();
+    super.dispose();
+  }
+
+  /// Token vigente: si vence en menos de un minuto, lo renueva antes de usarlo.
+  Future<String?> tokenVigente() async {
+    final exp = _expiresAt;
+    final ahora = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    if (_token != null && exp != null && exp - ahora < 60) await _renovarSesion();
+    return _token;
+  }
+
   /// `POST /auth/v1/token?grant_type=refresh_token`. Devuelve si hay sesión válida.
-  Future<bool> _renovarSesion() async {
+  Future<bool> _renovarSesionUnaVez() async {
     final refresh = _refreshToken;
     if (refresh == null || refresh.isEmpty) return false;
     try {
@@ -219,6 +258,7 @@ class AuthProvider extends ChangeNotifier {
     }
     final userObj = data['user'] is Map ? Map<String, dynamic>.from(data['user']) : <String, dynamic>{};
     _user = _usuarioDesdeSupabase(userObj, emailRespaldo: emailRespaldo) ?? usuarioRespaldo ?? _user;
+    _programarRenovacion();
   }
 
   AuthUser? _usuarioDesdeSupabase(Map<String, dynamic> userObj, {required String emailRespaldo}) {
@@ -483,6 +523,8 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> _cerrarLocal() async {
+    _timerRenovar?.cancel();
+    _timerRenovar = null;
     _token = null;
     _refreshToken = null;
     _expiresAt = null;

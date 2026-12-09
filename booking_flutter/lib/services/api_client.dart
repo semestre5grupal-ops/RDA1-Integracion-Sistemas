@@ -184,7 +184,10 @@ class ApiClient {
         );
         res = await send(retryHeaders);
       }
-      if (res.statusCode == 401) {
+      // Solo se cierra la sesión si NO se pudo renovar. Si se renovó y el servidor
+      // igual responde 401, el rechazo es de ese recurso y no de la sesión: se
+      // devuelve el error a la pantalla sin sacar a la persona al login.
+      if (res.statusCode == 401 && (refreshed == null || refreshed.isEmpty)) {
         await _onUnauthorized?.call();
       }
     }
