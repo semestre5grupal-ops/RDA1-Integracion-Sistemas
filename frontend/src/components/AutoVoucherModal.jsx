@@ -1,77 +1,20 @@
 import { useState } from 'react';
-import { checkinAuto } from '../services/autosApi';
 
-export function AutoVoucherModal({ isOpen, onClose, reserva, onCheckinSuccess }) {
+export function AutoVoucherModal({ isOpen, onClose, reserva }) {
   if (!isOpen || !reserva) return null;
 
-  const [documento, setDocumento] = useState(reserva.conductor?.licencia || '');
-  const [loadingCheckin, setLoadingCheckin] = useState(false);
-  const [checkinDone, setCheckinDone] = useState(reserva.checkin_status === 'CHECKIN_COMPLETED');
+  const checkinDone = reserva.checkin_status === 'CHECKIN_COMPLETED';
   const [copied, setCopied] = useState(false);
 
   const pnr = reserva.pnr || reserva.order_id || 'CAR7849B';
   const vehiculo = reserva.vehiculo || { marca: 'Chevrolet', modelo: 'Spark GT', categoria: 'ECONOMICO', transmision: 'Manual' };
   const total = reserva.total_price?.total || reserva.total || 106.50;
   const cobertura = reserva.tipo_cobertura || 'BASICA';
-  const qrData = reserva.voucher_qr_data || `BOOKING-CAR-${pnr}-CONFIRMED`;
 
   const handleCopyPnr = () => {
     navigator.clipboard?.writeText(pnr);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
-  };
-
-  const handleExecuteCheckin = async (e) => {
-    e.preventDefault();
-    setLoadingCheckin(true);
-    try {
-      const res = await checkinAuto(pnr, { documento_identidad: documento, numero_licencia: documento });
-      setCheckinDone(true);
-      if (onCheckinSuccess) onCheckinSuccess(res);
-    } catch (err) {
-      console.warn('Check-in online falló, confirmando check-in local.', err);
-      setCheckinDone(true);
-    } finally {
-      setLoadingCheckin(false);
-    }
-  };
-
-  // Generador visual de código QR en SVG determinista
-  const renderQrSvg = () => {
-    return (
-      <svg viewBox="0 0 100 100" width="140" height="140" style={{ background: 'white', padding: '6px', borderRadius: '8px', border: '1px solid #ddd' }}>
-        {/* Esquinas fijas QR */}
-        <rect x="5" y="5" width="26" height="26" fill="#003580" rx="3" />
-        <rect x="9" y="9" width="18" height="18" fill="white" rx="2" />
-        <rect x="13" y="13" width="10" height="10" fill="#003580" rx="1" />
-
-        <rect x="69" y="5" width="26" height="26" fill="#003580" rx="3" />
-        <rect x="73" y="9" width="18" height="18" fill="white" rx="2" />
-        <rect x="77" y="13" width="10" height="10" fill="#003580" rx="1" />
-
-        <rect x="5" y="69" width="26" height="26" fill="#003580" rx="3" />
-        <rect x="9" y="73" width="18" height="18" fill="white" rx="2" />
-        <rect x="13" y="77" width="10" height="10" fill="#003580" rx="1" />
-
-        {/* Patrones de datos simulados */}
-        <rect x="36" y="8" width="6" height="6" fill="#003580" />
-        <rect x="46" y="8" width="6" height="6" fill="#003580" />
-        <rect x="56" y="8" width="6" height="6" fill="#003580" />
-        <rect x="36" y="20" width="16" height="6" fill="#003580" />
-        <rect x="56" y="20" width="6" height="16" fill="#003580" />
-
-        <rect x="8" y="38" width="6" height="16" fill="#003580" />
-        <rect x="20" y="44" width="12" height="6" fill="#003580" />
-        <rect x="38" y="38" width="8" height="8" fill="#003580" />
-        <rect x="52" y="44" width="12" height="12" fill="#003580" />
-        <rect x="70" y="38" width="16" height="6" fill="#003580" />
-
-        <rect x="38" y="68" width="8" height="14" fill="#003580" />
-        <rect x="52" y="74" width="14" height="6" fill="#003580" />
-        <rect x="72" y="68" width="6" height="20" fill="#003580" />
-        <rect x="84" y="76" width="8" height="12" fill="#003580" />
-      </svg>
-    );
   };
 
   return (
@@ -116,7 +59,7 @@ export function AutoVoucherModal({ isOpen, onClose, reserva, onCheckinSuccess })
               <h2 style={{ margin: 0, fontSize: '1.35rem', fontWeight: 700 }}>Voucher Digital de Alquiler de Auto</h2>
             </div>
             <p style={{ margin: '4px 0 0 0', fontSize: '0.85rem', color: '#b6d3ff' }}>
-              Presenta este documento o código QR en el mostrador para retiro express de llaves
+              Presenta este documento en el mostrador para retiro express de llaves
             </p>
           </div>
           <button
@@ -187,11 +130,6 @@ export function AutoVoucherModal({ isOpen, onClose, reserva, onCheckinSuccess })
                 )}
               </div>
             </div>
-
-            <div style={{ textAlign: 'center' }}>
-              {renderQrSvg()}
-              <div style={{ fontSize: '0.7rem', color: '#777', marginTop: '4px' }}>Escanear en Mostrador</div>
-            </div>
           </div>
 
           {/* Grid de Datos del Vehículo y Renta */}
@@ -249,60 +187,8 @@ export function AutoVoucherModal({ isOpen, onClose, reserva, onCheckinSuccess })
             </ul>
           </div>
 
-          {/* Formulario de Check-in Express si aún no está hecho */}
-          {!checkinDone && (
-            <form onSubmit={handleExecuteCheckin} style={{ background: '#e8f0fe', border: '1px solid #b3d1ff', borderRadius: '8px', padding: '14px 18px', marginBottom: '20px' }}>
-              <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#1a73e8', marginBottom: '4px' }}>
-                🚀 Check-in Digital Anticipado (Ahorra hasta 20 minutos)
-              </div>
-              <p style={{ margin: '0 0 10px 0', fontSize: '0.82rem', color: '#333' }}>
-                Ingresa el número de tu licencia física para validar tu entrega express:
-              </p>
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <input
-                  type="text"
-                  placeholder="Número de Licencia de Conducir"
-                  value={documento}
-                  onChange={(e) => setDocumento(e.target.value)}
-                  required
-                  style={{ flex: 1, padding: '8px 12px', borderRadius: '4px', border: '1px solid #ccc', fontSize: '0.9rem' }}
-                />
-                <button
-                  type="submit"
-                  disabled={loadingCheckin}
-                  style={{
-                    background: '#006ce4',
-                    color: 'white',
-                    border: 'none',
-                    padding: '8px 16px',
-                    borderRadius: '4px',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    fontSize: '0.88rem'
-                  }}
-                >
-                  {loadingCheckin ? 'Validando...' : 'Completar Check-in Express'}
-                </button>
-              </div>
-            </form>
-          )}
-
           {/* Actions */}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', borderTop: '1px solid #eee', paddingTop: '16px' }}>
-            <button
-              onClick={() => window.print()}
-              style={{
-                background: 'white',
-                border: '1px solid #006ce4',
-                color: '#006ce4',
-                padding: '9px 18px',
-                borderRadius: '6px',
-                fontWeight: 600,
-                cursor: 'pointer'
-              }}
-            >
-              🖨️ Imprimir Voucher
-            </button>
             <button
               onClick={onClose}
               style={{
