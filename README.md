@@ -36,6 +36,7 @@
    - [Semana 15 · Resiliencia, Tolerancia a Fallos y Patrones de Fiabilidad](#semana-15--resiliencia-tolerancia-a-fallos-y-patrones-de-fiabilidad)
    - [Semana 16 · Proyecto Final Multi-Dominio y Marketplace Móvil Flutter (Reto 3)](#semana-16--proyecto-final-multi-dominio-y-marketplace-móvil-flutter-reto-3)
 8. [Guía Rápida de Defensa Oral, Despliegue Local y Producción](#8-guía-rápida-de-defensa-oral-despliegue-local-y-producción)
+9. [Cómo Ver Trazas, Spans y Métricas](#9-cómo-ver-trazas-spans-y-métricas)
 
 ---
 
@@ -419,6 +420,14 @@ A continuación se documenta **todo el contenido teórico visto en el semestre**
 | **OpenTelemetry y Context Propagation (`traceparent` W3C)** | Estándar de instrumentación abierta para propagar `trace_id`, `span_id` y correlación asíncrona entre saltos. | [`src/tracing.ts`](src/tracing.ts) (línea 2 de `src/main.ts`), [`src/core/tracing/trace-context.service.ts`](src/core/tracing/trace-context.service.ts), [`trace-context.interceptor.ts`](src/core/tracing/trace-context.interceptor.ts) | `AsyncLocalStorage` mantiene el contexto vivo e `instrumentAxios()` propaga `X-Correlation-Id` y `traceparent` hacia los socios; OTel HTTP exporter activable bajo demanda (`OTEL_ENABLED=true`). | Permite rastrear una petición desde Flutter/React pasando por el ESB hasta el socio externo y regresar. |
 | **KPIs, SLI, SLO, Error Budget y Panel Embebido** | Indicadores cuantitativos de confiabilidad (p95, tasa de éxito, disponibilidad y presupuesto de fallo). | [`src/modules/vuelos/socios/vuelos-slo.ts`](src/modules/vuelos/socios/vuelos-slo.ts), [`vuelos-observabilidad.ts`](src/modules/vuelos/socios/vuelos-observabilidad.ts), [`src/modules/observabilidad/observabilidad.controller.ts`](src/modules/observabilidad/observabilidad.controller.ts) | Define metas SLO concretas (`busqueda_disponible 99.5%`, `busqueda_rapida 95% < 3s`, `reembolso_total 100%`) y reconstruye el grafo DAG de trazas en `/api/v2/observabilidad/trazas/:correlationId`. | Sustituye stacks pesados en tiers gratuitos dando visibilidad directa de latencias, burn rate y salud LED. |
 
+#### Cómo se ve esto en el proyecto (Semana 10)
+
+- **Ejemplo real:** una reserva de alojamiento con socio recorre `disponibilidad → clientes → /alojamientos/availability → /alojamientos/orders/create → copia local`. Cada salto lleva el mismo `X-Correlation-Id` y un `traceparent`; si el socio responde 400, el log JSONL y el *proceso en vivo* del panel admin muestran en qué paso falló y qué devolvió el socio (`invalidParams`).
+- **Logs:** JSONL diarios en `logs/` (con secretos enmascarados), nunca en PostgreSQL.
+- **Métricas:** `GET /api/v1/observabilidad/metrics` (formato Prometheus).
+- **Trazas/spans:** `src/tracing.ts` exporta spans OTLP a Jaeger **solo si `OTEL_ENABLED=true`**. En Azure viene apagado: hoy en producción se ven las trazas por *correlation id* desde el panel admin, y los spans en Jaeger se ven levantando el stack local (ver [sección 9](#9-cómo-ver-trazas-spans-y-métricas)).
+- **Pendiente honesto:** no hay un Jaeger/Tempo desplegado en la nube; los SLO completos están definidos para vuelos y el resto de verticales reutilizan el proceso en vivo.
+
 ---
 
 ### Semana 11 · Seguridad en Integraciones (OAuth2 M2M, JWT, RBAC, BOLA, HMAC y Zero Trust)
@@ -429,6 +438,14 @@ A continuación se documenta **todo el contenido teórico visto en el semestre**
 | **JWT, RBAC Seguro y Mitigación BOLA / IDOR** | Autorización basada en roles confiables del servidor y validación estricta de que el usuario solo acceda a sus propios recursos. | [`src/core/guards/supabase-auth.guard.ts`](src/core/guards/supabase-auth.guard.ts), [`roles.guard.ts`](src/core/guards/roles.guard.ts), [`resource-ownership.guard.ts`](src/core/guards/resource-ownership.guard.ts) (`assertResourceOwnership`) | `RolesGuard` lee exclusivamente `app_metadata.role` (bloqueando manipulación de `user_metadata`) y `ResourceOwnershipGuard` protege reservas y facturas por cliente/email. | Impide escalación de privilegios y acceso cruzado a reservas o facturas de otros viajeros (OWASP API1). |
 | **Criptografía Práctica: Vouchers HMAC, mTLS y Brokers Seguros** | Integridad verificable mediante firma simétrica HMAC-SHA256 con comparación en tiempo constante y cifrado de transporte. | [`src/core/security/voucher-qr-signer.service.ts`](src/core/security/voucher-qr-signer.service.ts) (`timingSafeEqual`), [`src/modules/webhooks/webhooks.service.ts`](src/modules/webhooks/webhooks.service.ts), [`deploy/rabbitmq-definitions.json`](deploy/rabbitmq-definitions.json) | Firma vouchers QR con HS256 (`VoucherQrSignerService`), valida firmas HMAC + anti-SSRF en webhooks entrantes y endurece RabbitMQ/Kafka (`SSL/SASL` y sin `guest/guest`). | Evita QR falsificados en check-in y protege colas y callbacks contra suplantación. |
 | **Defensa de Borde, Seguridad Móvil y Auditoría Inmutable** | Rate limiting por IP/rol, control de acceso IP, almacenamiento cifrado móvil y bitácora de eventos de seguridad. | [`src/core/security/edge-rate-limit.middleware.ts`](src/core/security/edge-rate-limit.middleware.ts), [`ip-access-control.middleware.ts`](src/core/security/ip-access-control.middleware.ts), [`security-audit.service.ts`](src/core/security/security-audit.service.ts), [`booking_flutter/lib/services/sesion_storage.dart`](booking_flutter/lib/services/sesion_storage.dart) | Rate limiting diferenciado público (`600/min`) vs admin (`1200/min`), auditoría `auth.access.denied_*` con redacción de secretos, y `SecureSesionStorage` (`flutter_secure_storage`) + refresh 401 único en `ApiClient`. | Protege la API contra abuso y resguarda tokens del turista cifrados en Android Keystore. |
+
+#### Cómo se ve esto en el proyecto (Semana 11)
+
+- **Ejemplo real:** la app Flutter guarda la sesión en `flutter_secure_storage` (Android Keystore), manda `Authorization: Bearer <JWT de Supabase>` y, si recibe 401, refresca el token una sola vez. El backend valida el rol desde `app_metadata.role`, así que un usuario no puede volverse ADMIN editando su perfil.
+- **BOLA:** `ResourceOwnershipGuard` impide ver o cancelar reservas/facturas de otro cliente aunque se adivine el id.
+- **Entre servicios:** OAuth2 `client_credentials` (`POST /api/v1/oauth2/token`) con scopes, y los vouchers QR van firmados con HMAC.
+- **Buenas prácticas para el equipo:** nunca pegar tokens Bearer en chats ni capturas; si se filtró uno, cerrar sesión para invalidarlo.
+- **Pendiente honesto:** el APK se firma hoy con la llave *debug* del runner (faltan los secretos `ANDROID_KEYSTORE_*`), por eso cada actualización exige desinstalar; mTLS se demuestra en el Service Mesh interno, no entre Azure y los socios.
 
 ---
 
@@ -456,6 +473,13 @@ A continuación se documenta **todo el contenido teórico visto en el semestre**
 | **ETL vs ELT y Calidad / Deduplicación de Datos** | *ETL* limpia/transforma antes de almacenar; *ELT* ingesta y transforma luego; ambos exigen validar calidad, formatos y duplicados. | [`src/modules/clientes/customer-merge.service.ts`](src/modules/clientes/customer-merge.service.ts) (`CustomerMergeService`), [`src/core/entities/cliente-socio-mapeo.entity.ts`](src/core/entities/cliente-socio-mapeo.entity.ts) | Valida cédula ecuatoriana (algoritmo Módulo 10) vs pasaporte, normaliza teléfonos y resuelve identidad JIT entre cliente local y su ID en sistemas externos (`cliente-socio-mapeo`). | Evita crear clientes duplicados en las tiendas de los socios y unifica el historial de "Mis Reservas". |
 | **CDC (Change Data Capture) mediante Outbox + Feeds** | Capturar cambios de estado persistidos en BD para propagarlos de forma confiable hacia otros consumidores sin *polling* ciego de tablas internas. | [`src/modules/atracciones/entities/evento-outbox.entity.ts`](src/modules/atracciones/entities/evento-outbox.entity.ts), feeds `/eventos` en atracciones y autos, [`KafkaRabbitBridgeService`](src/modules/event-bus/bridge/kafka-rabbit-bridge.service.ts) | Cada mutación crítica deja registro en outbox/auditoría y se publica hacia RabbitMQ/Kafka propagando cambios de catálogo y órdenes. | Garantiza consistencia eventual y trazabilidad entre bases de datos físicamente separadas. |
 
+#### Cómo se ve esto en el proyecto (Semana 14)
+
+- **Ejemplo real:** al reservar con un socio, el cliente local se cruza con su id en el sistema del socio (`cliente-socio-mapeo`) para no duplicarlo; la cédula se valida con Módulo 10 y el teléfono se normaliza antes de enviarlo.
+- **Fuente de verdad:** en *Mis Reservas* (Flutter) la lista del servidor manda para alojamientos; la copia local solo cubre los primeros minutos tras reservar y se descarta si el servidor ya respondió (evita estados incoherentes entre web y móvil).
+- **CDC:** outbox + feeds `/eventos` + puente Kafka/RabbitMQ propagan cambios entre esquemas separados.
+- **Pendiente honesto:** no hay un *data warehouse*/ELT analítico; la integración de datos es operacional (deduplicación, mapeo y outbox).
+
 ---
 
 ### Semana 15 · Resiliencia, Tolerancia a Fallos y Patrones de Fiabilidad
@@ -467,6 +491,13 @@ A continuación se documenta **todo el contenido teórico visto en el semestre**
 | **Dead Letter Queues (DLQ)** | Cola de aislamiento para mensajes que fallan reiteradamente en el bus para inspección y reproceso posterior sin perder datos. | [`src/modules/event-bus/rabbitmq/rabbitmq-event-bus.service.ts#L19-L79`](src/modules/event-bus/rabbitmq/rabbitmq-event-bus.service.ts) (`QUEUES.DEAD_LETTER`, `q.dead_letter`) | Configura `'x-dead-letter-routing-key': 'q.dead_letter'` en todas las colas del Topic Exchange `booking.events`. | Evita bucles infinitos de mensajes venenosos (*poison pills*) y habilita auditoría operativa. |
 | **Chaos Engineering (Inyección Controlada de Fallos)** | Inyectar latencia o fallos simulados de forma controlada para verificar compensaciones antes de producción. | [`src/modules/pagos/pagos.service.ts#L20-L25`](src/modules/pagos/pagos.service.ts) (`ModoSimuladorPago`), [`src/modules/esb/interna/saga-orchestrator.service.ts#L27`](src/modules/esb/interna/saga-orchestrator.service.ts) (`simular_fallo_en_paso`) | Modos configurables (`RECHAZO_FONDOS`, `TIMEOUT_RED`, `ERROR_INTERNO`, `FRAUDE`, `INVENTARIO_AGOTADO`) protegidos por guards (`SimulatorConfigurationGuard`) para disparar rollbacks LIFO reales en pruebas/demo. | Permite demostrar en vivo ante el docente cómo la Saga compensa automáticamente un fallo sin quedar inconsistente. |
 
+#### Cómo se ve esto en el proyecto (Semana 15)
+
+- **Ejemplo real:** si el socio de alojamiento rechaza la orden (400/422), la saga compensa lo ya hecho y el usuario ve «El hotel X rechazó los datos: …» en vez de un error genérico; la reserva no queda a medias.
+- **Idempotencia:** la cola offline de Flutter conserva la misma `Idempotency-Key`, así un reintento sin señal no duplica la reserva ni el cobro.
+- **Circuit breaker + kill-switch:** tras 3 fallos el adaptador abre 30 s y responde con caché/fallback; el admin puede abrirlo a mano.
+- **Pendiente honesto:** los reintentos con *backoff* se aplican en la app y en colas, no en todos los adaptadores HTTP.
+
 ---
 
 ### Semana 16 · Proyecto Final Multi-Dominio y Marketplace Móvil Flutter (Reto 3)
@@ -475,6 +506,12 @@ A continuación se documenta **todo el contenido teórico visto en el semestre**
 | :--- | :--- | :--- | :--- | :--- |
 | **Arquitectura Híbrida Segregada (Web Admin + Móvil Cliente)** | Separar la interfaz operativa/administrativa de alto control del cliente móvil orientado al consumidor final consumiendo el mismo core API. | [`frontend/src/`](frontend/src/) (React 18 Admin + Web), [`booking_flutter/lib/`](booking_flutter/lib/) (Flutter Android/Web) | React conserva los paneles de Service Mesh, Sagas LIFO, Flota/Cooldown 2h, Finanzas y Facturación; Flutter brinda búsqueda, reserva, check-in QR y Mis Reservas móvil sobre contratos OpenAPI v3 congelados. | Cero regresiones en APIs de producción mientras se entrega una experiencia nativa Android completa en APK. |
 | **Seguridad, Resiliencia Offline y Despliegue Automatizado Móvil** | Manejo de tokens cifrados, reintento transparente 401, colas sin conexión y publicación continua de binarios. | [`booking_flutter/lib/services/api_client.dart`](booking_flutter/lib/services/api_client.dart), [`sesion_storage.dart`](booking_flutter/lib/services/sesion_storage.dart), [`cola_reservas.dart`](booking_flutter/lib/offline/cola_reservas.dart), [`voucher_qr_screen.dart`](booking_flutter/lib/screens/reservas/voucher_qr_screen.dart), [`.github/workflows/flutter-apk.yml`](.github/workflows/flutter-apk.yml) | Almacena sesión cifrada con Android Keystore, sincroniza reservas en segundo plano, valida reglas de negocio (fechas, cooldown 2h, cancelación 24h/48h) y compila `booking.apk` automáticamente tras `flutter analyze` y `flutter test`. | Completa la integración extremo a extremo (BD → Microservicios → ESB/Mesh/EventBus → Gateway → Web & APK). |
+
+#### Cómo se ve esto en el proyecto (Semana 16)
+
+- **Ejemplo real:** un mismo backend sirve a la web React (admin + marketplace) y a la app Flutter; cada push a `main` que toque `booking_flutter/` ejecuta `flutter analyze` + `flutter test` y publica `booking.apk` en el release `apk-movil-latest` (con `version.json` para forzar actualización).
+- **Multi-dominio:** atracciones, autos, alojamientos y vuelos comparten modelo de `Reserva`, facturación con IVA 15 % y estados unificados (`CANCELADO`, `CONFIRMADO_ASISTIDO`, check-out).
+- **Pendiente honesto:** no hay build de iOS (requiere macOS/runner de Apple y cuenta de desarrollador); la alternativa sin Mac es la versión web de Flutter.
 
 ---
 
@@ -548,3 +585,56 @@ flutter test --no-pub
 - [`CUADERNO_SEMANAS_10_A_16_INTEGRACION.md`](CUADERNO_SEMANAS_10_A_16_INTEGRACION.md) — Dossier teórico-práctico de Semanas 10 a 16.
 - [`RDA3/Indicaciones/PLAN_IMPLEMENTACION_SEGURIDAD_RDA3.md`](RDA3/Indicaciones/PLAN_IMPLEMENTACION_SEGURIDAD_RDA3.md) — Plan maestro de seguridad Zero Trust y OAuth 2.0.
 - [`docs Paúl Rosero/context/preguntas.md`](docs%20Pa%C3%BAl%20Rosero/context/preguntas.md) — Banco de preguntas y respuestas para defensa oral.
+
+---
+
+## 9. Cómo Ver Trazas, Spans y Métricas
+
+Hay **dos caminos**: lo que ya funciona en producción sin instalar nada, y el stack completo de spans (Jaeger) que se levanta a propósito.
+
+### 9.1 Lo que ya está en producción (sin instalar nada)
+
+| Qué quieres ver | Dónde | Quién puede |
+| :--- | :--- | :--- |
+| Proceso en vivo de una reserva (paso a paso, en qué salto falló) | Web → `/admin` → **🔬 Servicios & Prov.** → Vuelos / Autos / Atracciones / Alojamientos → *Proceso en vivo* | Usuario con rol `ADMIN` |
+| Objetivos SLO, burn rate y salud | Web → `/admin` → **📊 Observabilidad & Finanzas** | `ADMIN` |
+| Traza completa por correlation id (JSON, grafo DAG) | `GET https://booking-core-api.azurewebsites.net/api/v1/observabilidad/trazas/<correlationId>` | JWT con rol `ADMIN` o `MANTENIMIENTO` |
+| SLO en JSON | `GET .../api/v1/observabilidad/slo` | `ADMIN` o `MANTENIMIENTO` |
+| Métricas formato Prometheus | `GET .../api/v1/observabilidad/metrics` | Público |
+
+El *correlation id* sale en la cabecera de respuesta `X-Correlation-Id` (pestaña *Network* del navegador) y en los logs JSONL.
+
+### 9.2 Spans reales en Jaeger (local, para la demo)
+
+```bash
+# 1. Levantar Jaeger + Prometheus + Grafana
+docker compose -f docker-compose.observability.yml up -d
+
+# 2. Encender OpenTelemetry en el backend (en .env o en la terminal)
+export OTEL_ENABLED=true
+export OTEL_SERVICE_NAME=booking-core-api
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+export OTEL_TRACES_SAMPLER_ARG=1
+npm run start:dev      # en consola debe salir: [otel] trazas activas → http://localhost:4318/v1/traces
+
+# 3. Generar tráfico (Swagger http://localhost:3000/api/docs, la web en :5173 o la app Flutter apuntando al backend local)
+```
+
+| Herramienta | URL | Qué se ve |
+| :--- | :--- | :--- |
+| **Jaeger** | http://localhost:16686 | Service `booking-core-api` → *Find Traces* → cada traza con sus spans (petición entrante y llamadas salientes a socios, con duración) |
+| **Prometheus** | http://localhost:9090 | Raspa `/api/v1/observabilidad/metrics` cada 15 s ([`deploy/prometheus.yml`](deploy/prometheus.yml)) |
+| **Grafana** | http://localhost:3001 (`admin` / `booking_obs_admin` por defecto) | Agregar datasources Prometheus (`http://prometheus:9090`) y Jaeger (`http://jaeger:16686`) para dashboards |
+
+### 9.3 Spans en la nube (opcional)
+
+Azure App Service no puede alojar Jaeger, así que los spans se mandan a un backend OTLP externo. No se sube ningún archivo: solo se configuran variables en **Azure Portal → App Service `booking-core-api` → Configuración → Variables de entorno** (y se reinicia):
+
+| Variable | Valor |
+| :--- | :--- |
+| `OTEL_ENABLED` | `true` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | URL OTLP HTTP del proveedor (sin `/v1/traces`; el código lo agrega) |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Credencial del proveedor, p. ej. `Authorization=Basic <token>` (el exporter de OpenTelemetry la lee sola) |
+| `OTEL_TRACES_SAMPLER_ARG` | `0.1` en producción (10 %) para no gastar cuota |
+
+Opciones: **Grafana Cloud** (plan gratuito con Tempo; se ve en *Explore → Tempo*), **Jaeger en una VM** (p. ej. el contenedor de GCE de [`deploy/docker-compose.yml`](deploy/docker-compose.yml) exponiendo 4318 detrás de Caddy) o **Azure Application Insights** (requiere su propio exporter/distro). Si algo falla al arrancar, la API sigue funcionando y solo avisa `[otel] no se pudo iniciar` en consola.
