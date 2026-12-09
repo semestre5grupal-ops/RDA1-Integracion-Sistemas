@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../widgets/formulario_tarjeta.dart';
 import 'package:provider/provider.dart';
@@ -39,7 +41,13 @@ class VueloDetailScreen extends StatefulWidget {
   State<VueloDetailScreen> createState() => _VueloDetailScreenState();
 }
 
-class _VueloDetailScreenState extends State<VueloDetailScreen> {
+class _VueloDetailScreenState extends State<VueloDetailScreen> with WidgetsBindingObserver {
+  /// Cada cuánto se vuelve a pedir el mapa de asientos mientras la pantalla está abierta.
+  static const Duration intervaloAsientos = Duration(seconds: 5);
+  Timer? _timerAsientos;
+  bool _refrescandoAsientos = false;
+  bool _enPrimerPlano = true;
+
   late Vuelo _activeOffer;
   late VueloCabinOption _activeOption;
   late VueloPassengersSelection _pax;
@@ -105,6 +113,7 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _activeOffer = widget.oferta;
     _pax = widget.pasajeros ?? const VueloPassengersSelection(adults: 1);
     _activeOption = widget.tarifaSeleccionada ??
@@ -137,7 +146,74 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Con la app en segundo plano no se consulta (ahorra datos y batería); al volver, se
+    // actualiza enseguida.
+    _enPrimerPlano = state == AppLifecycleState.resumed;
+    if (_enPrimerPlano) _refrescarAsientosEnSilencio();
+  }
+
+  /// Mapa de asientos en vivo: cada 5 s se vuelve a pedir sin mostrar carga, así un asiento
+  /// que otra persona compra o bloquea aparece ocupado sin salir ni recargar la pantalla.
+  void _iniciarAsientosEnVivo() {
+    _timerAsientos?.cancel();
+    _timerAsientos = Timer.periodic(intervaloAsientos, (_) => _refrescarAsientosEnSilencio());
+  }
+
+  Future<void> _refrescarAsientosEnSilencio() async {
+    final tramos = _tramos;
+    if (!mounted || !_enPrimerPlano || _refrescandoAsientos || _loadingSeats || _submittingBooking || _bookingCompleted || tramos.isEmpty) {
+      return;
+    }
+    _refrescandoAsientos = true;
+    try {
+      final respuestas = await Future.wait(tramos.map(
+        (t) => BookingServices.obtenerMapaAsientos(_activeOffer.offerId, t.segmentId, holdId: _holdId, token: _tokenSesion),
+      ));
+      if (!mounted || _submittingBooking) return;
+      final perdidos = <String>[];
+      var cambio = false;
+      for (var i = 0; i < tramos.length; i++) {
+        // Si una consulta falla, se deja el mapa que ya se ve (no se borra la pantalla).
+        if (respuestas[i] == null) continue;
+        final seg = tramos[i].segmentId;
+        final nuevo = leerMapaAsientos(respuestas[i], cabinClass: _activeOption.cabinClass);
+        if (nuevo.filas.isEmpty) continue;
+        final firmaVieja = _firmaMapa(_mapas[seg]);
+        final firmaNueva = _firmaMapa(nuevo);
+        if (firmaVieja == firmaNueva) continue;
+        cambio = true;
+        _mapas[seg] = nuevo;
+        final libres = {for (final f in nuevo.filas) for (final a in f.asientos) if (a.libre) a.numero};
+        final elegidos = _elegidos[seg];
+        if (elegidos != null) {
+          for (final n in elegidos.where((n) => !libres.contains(n)).toList()) {
+            elegidos.remove(n);
+            perdidos.add(n);
+          }
+        }
+      }
+      if (cambio) setState(() {});
+      if (perdidos.isNotEmpty && mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+          content: Text(perdidos.length == 1
+              ? 'Otra persona acaba de tomar el asiento ${perdidos.first}. Elige otro.'
+              : 'Otras personas acaban de tomar los asientos ${perdidos.join(', ')}. Elige otros.'),
+        ));
+      }
+    } finally {
+      _refrescandoAsientos = false;
+    }
+  }
+
+  /// Huella de qué asientos están libres: solo se redibuja si algo cambió.
+  static String _firmaMapa(MapaAsientos? m) =>
+      m == null ? '' : [for (final f in m.filas) for (final a in f.asientos) '${a.numero}${a.libre ? 1 : 0}'].join(',');
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _timerAsientos?.cancel();
     if (_holdId != null && !_bookingCompleted) {
       BookingServices.liberarHoldVuelo(_holdId!, token: _tokenAlAbrir);
     }
@@ -248,6 +324,7 @@ class _VueloDetailScreenState extends State<VueloDetailScreen> {
       }
       _loadingSeats = false;
     });
+    _iniciarAsientosEnVivo();
   }
 
   Future<void> _confirmarReservaFinal() async {
